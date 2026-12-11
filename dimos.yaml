@@ -1,6 +1,7 @@
 title: Recordings
 version: "0.4.12"
-spec-version: v1.5
+spec-version: v1.9
+theme: 2
 uses:
     "@dimos-gateway":
         - GET /cloud/uploads

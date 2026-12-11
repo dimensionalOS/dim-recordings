@@ -21,7 +21,7 @@
             # frontendDeps' hash per system (see frontendDeps): aarch64-darwin and x86_64-darwin (Rosetta: `nix build
             # .#packages.x86_64-darwin.frontendDeps`) from a Mac, x86_64-linux and aarch64-linux from a Linux machine of that CPU
             frontendDepsHash = {
-                aarch64-darwin = "sha256-VSqBCvG8jVVtvm64lMIXEMeyqxUGPE9LybhMWvQY/Fk=";
+                aarch64-darwin = "sha256-Uf/aNzP7XE/kTxILlZvDRTIVPJkwN/k5VnyMXcE6TPA=";
                 x86_64-darwin = "sha256-IFuyZtLTY62EQseXhBhTVfLeV13eSLfi5HSyxVpHr5U=";
                 x86_64-linux = "sha256-er5lpB19jmtOPJL7qdWdcpPsGJQbbalpbHcGHS/ochI=";
                 aarch64-linux = "sha256-EKM67pWVOdpknFVwovKlzXpSbxHTUfUKlWxhTUuURpw=";

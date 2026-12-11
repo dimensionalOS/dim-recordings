@@ -50,22 +50,22 @@ function cameraFrame(width: number, height: number, variant = 0): HTMLCanvasElem
     const g = canvas.getContext("2d")!
     const horizon = height * 0.55
     const wall = g.createLinearGradient(0, 0, 0, horizon)
-    wall.addColorStop(0, "#c9c3b5")
-    wall.addColorStop(1, "#a39d90")
+    wall.addColorStop(0, "#c9c3b5") // theme-ok: the fake camera frame's picture (sample data)
+    wall.addColorStop(1, "#a39d90") // theme-ok: the fake camera frame's picture (sample data)
     g.fillStyle = wall
     g.fillRect(0, 0, width, horizon)
     const floor = g.createLinearGradient(0, horizon, 0, height)
-    floor.addColorStop(0, "#6d5f4e")
-    floor.addColorStop(1, "#3e342a")
+    floor.addColorStop(0, "#6d5f4e") // theme-ok: the fake camera frame's picture (sample data)
+    floor.addColorStop(1, "#3e342a") // theme-ok: the fake camera frame's picture (sample data)
     g.fillStyle = floor
     g.fillRect(0, horizon, width, height - horizon)
-    g.fillStyle = "#2f3a48"
+    g.fillStyle = "#2f3a48" // theme-ok: the fake camera frame's picture (sample data)
     g.fillRect(width * (0.62 + variant * 0.05), height * 0.18, width * 0.16, horizon - height * 0.18)
-    g.fillStyle = "#b5672f"
+    g.fillStyle = "#b5672f" // theme-ok: the fake camera frame's picture (sample data)
     g.fillRect(width * 0.12, horizon - height * 0.12, width * 0.22, height * 0.22)
-    g.fillStyle = "#d08a4c"
+    g.fillStyle = "#d08a4c" // theme-ok: the fake camera frame's picture (sample data)
     g.fillRect(width * 0.12, horizon - height * 0.12, width * 0.22, height * 0.04)
-    g.fillStyle = "#4f7a5a"
+    g.fillStyle = "#4f7a5a" // theme-ok: the fake camera frame's picture (sample data)
     g.fillRect(width * 0.4, horizon - height * 0.05, width * 0.1, height * 0.14)
     return canvas
 }

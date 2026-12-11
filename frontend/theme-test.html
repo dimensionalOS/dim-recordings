@@ -7,7 +7,7 @@
         <!-- the same first-paint block as index.html, plus ?skin= (set before paint, and saved like Desktop does) -->
         <style>
             html {
-                background: var(--bg, #05070d);
+                background: var(--dimos-desktop--primary--bg--page, #05070d);
                 color-scheme: dark;
             }
         </style>
@@ -17,13 +17,14 @@
                 const root = document.documentElement
                 try {
                     // a clean slate each load: only Desktop's skin and corners survive (the views' saved state would vary)
-                    const keep = ["portal.theme", "portal.corners"].map((key) => [key, localStorage.getItem(key)])
+                    const keep = ["dimos.theme", "portal.theme", "portal.corners"].map((key) => [key, localStorage.getItem(key)])
                     localStorage.clear()
                     keep.forEach(([key, value]) => value !== null && localStorage.setItem(key, value))
                     if (params.get("skin")) {
                         localStorage.setItem("portal.theme", params.get("skin"))
+                        localStorage.setItem("dimos.theme", params.get("skin"))
                     }
-                    root.dataset.skin = localStorage.getItem("portal.theme") || "portal"
+                    root.dataset.skin = localStorage.getItem("dimos.theme") || localStorage.getItem("portal.theme") || "portal"
                     const corners = localStorage.getItem("portal.corners")
                     if (corners === "sharp" || corners === "rounded") {
                         root.dataset.corners = corners
@@ -75,8 +76,8 @@
             .theme-test-index h2 {
                 margin: 0;
                 padding: 6px 12px;
-                font: 500 12px var(--mono, monospace);
-                color: var(--muted-fg, gray);
+                font: 500 12px var(--dimos-desktop--font--mono, monospace);
+                color: var(--dimos-desktop--primary--fg--muted, gray);
             }
             .theme-test-index iframe {
                 flex: 1;

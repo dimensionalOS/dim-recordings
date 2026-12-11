@@ -4,7 +4,7 @@
     "tasks": {
         "dev": "deno run -A npm:vite",
         "build": "deno task check && deno run -A npm:vite build",
-        "check": "deno check src/main.tsx"
+        "check": "deno check src/main.tsx src/theme_test/main.tsx"
     },
     "fmt": {
         "indentWidth": 4,

@@ -35,6 +35,8 @@ const desktop = process.env.DESKTOP ?? "http://127.0.0.1:8787"
 export default defineConfig({
     base: "./",
     plugins: [httpsFromVendor(), react()],
+    // theme-test.html: every themed view with sample data, for theme screenshots (docs/theme-inventory.md)
+    build: { rollupOptions: { input: { main: "index.html", themeTest: "theme-test.html" } } },
     server: {
         proxy: Object.fromEntries(["/api", "/gateways", "/mcp", "/apps"].map((path) => [path, desktop])),
     },

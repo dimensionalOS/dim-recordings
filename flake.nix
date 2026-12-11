@@ -22,9 +22,9 @@
             # .#packages.x86_64-darwin.frontendDeps`) from a Mac, x86_64-linux and aarch64-linux from a Linux machine of that CPU
             frontendDepsHash = {
                 aarch64-darwin = "sha256-Uf/aNzP7XE/kTxILlZvDRTIVPJkwN/k5VnyMXcE6TPA=";
-                x86_64-darwin = "sha256-IFuyZtLTY62EQseXhBhTVfLeV13eSLfi5HSyxVpHr5U=";
-                x86_64-linux = "sha256-er5lpB19jmtOPJL7qdWdcpPsGJQbbalpbHcGHS/ochI=";
-                aarch64-linux = "sha256-EKM67pWVOdpknFVwovKlzXpSbxHTUfUKlWxhTUuURpw=";
+                x86_64-darwin = "sha256-Vw5wkvVa7/ZUYw0nfrG61bbGA6yv0kBqyw5dbk7avEI=";
+                x86_64-linux = "sha256-tbvVrIpIcivo2l5GTOJAphMtT3o27TG+9puh7CqqT2A=";
+                aarch64-linux = "sha256-dBp3VGV+nppIE7Luevuhb9SpAhbQM5royJcn5yn7ipw=";
             };
             # bin/dimos-app-server for <arch> Linux, written on any machine: its bash, deno and ffmpeg are the target's (cache.nixos.org downloads, nothing built)
             linuxApp = pkgs: arch: backend: frontend:

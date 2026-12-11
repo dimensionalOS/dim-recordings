@@ -23,7 +23,8 @@
                         const old = localStorage.getItem("portal.theme")
                         chosen = valid(old === "phosphor" ? "hackerman" : old)
                     }
-                    root.dataset.skin = chosen || valid(localStorage.getItem("dimos.theme.default")) || "portal"
+                    root.dataset.skin = chosen || valid(localStorage.getItem("dimos.theme.default")) ||
+                        "portal"
                     const corners = localStorage.getItem("portal.corners")
                     if (corners === "sharp" || corners === "rounded") {
                         root.dataset.corners = corners

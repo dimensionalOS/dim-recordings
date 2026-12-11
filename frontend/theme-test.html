@@ -17,14 +17,17 @@
                 const root = document.documentElement
                 try {
                     // a clean slate each load: only Desktop's skin and corners survive (the views' saved state would vary)
-                    const keep = ["dimos.theme", "portal.theme", "portal.corners"].map((key) => [key, localStorage.getItem(key)])
+                    const keep = ["dimos.theme", "portal.theme", "portal.corners"].map((
+                        key,
+                    ) => [key, localStorage.getItem(key)])
                     localStorage.clear()
                     keep.forEach(([key, value]) => value !== null && localStorage.setItem(key, value))
                     if (params.get("skin")) {
                         localStorage.setItem("portal.theme", params.get("skin"))
                         localStorage.setItem("dimos.theme", params.get("skin"))
                     }
-                    root.dataset.skin = localStorage.getItem("dimos.theme") || localStorage.getItem("portal.theme") || "portal"
+                    root.dataset.skin = localStorage.getItem("dimos.theme") ||
+                        localStorage.getItem("portal.theme") || "portal"
                     const corners = localStorage.getItem("portal.corners")
                     if (corners === "sharp" || corners === "rounded") {
                         root.dataset.corners = corners

@@ -16,16 +16,17 @@ import "../app.css"
 
 setRenderingDefaults({ nearShrink: 1.5 })
 
+const FOLDERS = { extraDirs: [], setExtraDirs: () => {} }
 const FIRST = `[data-id="${LIST.sections[0].recordings[0].id}"]`
 
 /** each section: what it renders, and what to click once it's up (a CSS selector, or a button's/tab's text or label) */
 const SECTIONS: Record<string, { render: () => ReactNode; clicks?: string[] }> = {
-    library: { render: () => <Library />, clicks: [FIRST] },
-    "inspector-tf": { render: () => <Library />, clicks: [FIRST, "TF frames"] },
-    "inspector-warnings": { render: () => <Library />, clicks: [FIRST, "Warnings"] },
-    "delete-dialog": { render: () => <Library />, clicks: [FIRST, "Delete"] },
-    transfer: { render: () => <Library transfer /> },
-    uploads: { render: () => <Library />, clicks: ['[data-testid="uploads-button"]'] },
+    library: { render: () => <Library {...FOLDERS} />, clicks: [FIRST] },
+    "inspector-tf": { render: () => <Library {...FOLDERS} />, clicks: [FIRST, "TF frames"] },
+    "inspector-warnings": { render: () => <Library {...FOLDERS} />, clicks: [FIRST, "Warnings"] },
+    "delete-dialog": { render: () => <Library {...FOLDERS} />, clicks: [FIRST, "Delete"] },
+    transfer: { render: () => <Library {...FOLDERS} transfer /> },
+    uploads: { render: () => <Library {...FOLDERS} />, clicks: ['[data-testid="uploads-button"]'] },
     settings: {
         render: () => (
             <SettingsModal

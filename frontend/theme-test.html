@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <!-- theme-test.html: every themed view with fixed sample data (src/theme_test/), for screenshots in every skin.
+             ?skin=<id> picks the skin, ?section=<name> shows one section (docs/theme-inventory.md lists them). -->
+        <!-- the same first-paint block as index.html, plus ?skin= (set before paint, and saved like Desktop does) -->
+        <style>
+            html {
+                background: var(--dimos-desktop--primary--bg--page, #05070d);
+                color-scheme: dark;
+            }
+        </style>
+        <script>
+            {
+                const params = new URLSearchParams(location.search)
+                const root = document.documentElement
+                try {
+                    // a clean slate each load: only Desktop's skin and corners survive (the views' saved state would vary)
+                    const keep = ["dimos.theme", "portal.theme", "portal.corners"].map((
+                        key,
+                    ) => [key, localStorage.getItem(key)])
+                    localStorage.clear()
+                    keep.forEach(([key, value]) => value !== null && localStorage.setItem(key, value))
+                    if (params.get("skin")) {
+                        localStorage.setItem("portal.theme", params.get("skin"))
+                        localStorage.setItem("dimos.theme", params.get("skin"))
+                    }
+                    root.dataset.skin = localStorage.getItem("dimos.theme") ||
+                        localStorage.getItem("portal.theme") || "portal"
+                    const corners = localStorage.getItem("portal.corners")
+                    if (corners === "sharp" || corners === "rounded") {
+                        root.dataset.corners = corners
+                    }
+                } catch {
+                    root.dataset.skin = params.get("skin") || "portal"
+                }
+                if (location.pathname.startsWith("/apps/")) {
+                    document.write('<link rel="stylesheet" href="/theme.css" data-dim-desktop-theme>')
+                }
+                // deterministic: a frozen clock (2026-06-18 15:00 UTC) and a seeded Math.random
+                const frozen = 1781794800000
+                const RealDate = Date
+                globalThis.Date = class extends RealDate {
+                    constructor(...args) {
+                        super(...(args.length ? args : [frozen]))
+                    }
+                    static now() {
+                        return frozen
+                    }
+                }
+                let seed = 12345
+                Math.random = () => {
+                    seed = (seed * 1664525 + 1013904223) >>> 0
+                    return seed / 4294967296
+                }
+            }
+        </script>
+        <!-- animations and transitions off on this page only -->
+        <style>
+            *,
+            *::before,
+            *::after {
+                animation: none !important;
+                transition: none !important;
+                caret-color: transparent !important;
+            }
+            html,
+            body,
+            #root {
+                height: 100%;
+                margin: 0;
+            }
+            .theme-test-index section {
+                height: 100vh;
+                display: flex;
+                flex-direction: column;
+            }
+            .theme-test-index h2 {
+                margin: 0;
+                padding: 6px 12px;
+                font: 500 12px var(--dimos-desktop--font--mono, monospace);
+                color: var(--dimos-desktop--primary--fg--muted, gray);
+            }
+            .theme-test-index iframe {
+                flex: 1;
+                border: 0;
+                width: 100%;
+            }
+        </style>
+        <meta name="color-scheme" content="light dark" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <meta name="dim-app" content="dim-recordings" />
+        <link rel="icon" href="./icon.svg" />
+        <title>Recordings · theme test</title>
+    </head>
+    <body class="science">
+        <div id="root"></div>
+        <script type="module" src="./src/theme_test/main.tsx"></script>
+    </body>
+</html>

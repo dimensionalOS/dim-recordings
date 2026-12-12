@@ -531,7 +531,8 @@ provides:
                 description: >-
                     The playback stream (a websocket the page opens): it sends {op:sub, id, stream, as: lcm | image | cloud
                     | header} and {op:at, t, mode: play | scrub | pause, seq}; the backend answers with what each stream has
-                    at the playhead (binary: u32 header length, JSON header, payload) and {op:done, seq}
+                    at the playhead (binary: u32 header length, JSON header, payload), {op:clear, id} when a stream has no
+                    sample yet at the playhead, and {op:done, seq}
                 parameters:
                     - name: id
                       in: path
@@ -593,7 +594,7 @@ provides:
                       in: query
                       schema:
                           type: number
-                      description: seconds since the start (default 0)
+                      description: seconds since the start (omit for the stream's first frame)
         /api/replay/{id}/message:
             get:
                 description: >-

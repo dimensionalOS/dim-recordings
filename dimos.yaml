@@ -1,34 +1,8 @@
 title: Recordings
 version: "0.5.0"
-spec-version: v1.10
+spec-version: v1.11
 theme: 2
 uses:
-    "@css":
-        - --dimos-desktop--effect--radius-lg
-        - --dimos-desktop--effect--radius-pill
-        - --dimos-desktop--effect--radius-sm
-        - --dimos-desktop--font--body
-        - --dimos-desktop--font--display
-        - --dimos-desktop--font--mono
-        - --dimos-desktop--icon--primary
-        - --dimos-desktop--icon--secondary
-        - --dimos-desktop--line--hair
-        - --dimos-desktop--line--normal
-        - --dimos-desktop--line--strong
-        - --dimos-desktop--mode--dark
-        - --dimos-desktop--primary--bg--page
-        - --dimos-desktop--primary--bg--panel
-        - --dimos-desktop--primary--fg--accent
-        - --dimos-desktop--primary--fg--danger
-        - --dimos-desktop--primary--fg--muted
-        - --dimos-desktop--primary--fg--normal
-        - --dimos-desktop--primary--fg--ok
-        - --dimos-desktop--primary--fg--warn
-        - --dimos-desktop--text--display-case
-        - --dimos-desktop--text--display-track
-        - --dimos-desktop--text--label-case
-        - --dimos-desktop--text--label-track
-        - --dimos-desktop--view--bg
     "@dimos-gateway":
         - GET /cloud/uploads
         - POST /cloud/uploads
@@ -779,3 +753,32 @@ nix:
             - packages.x86_64-linux.dimosApp
             - packages.x86_64-linux.dimosApp-x86_64-linux
             - packages.aarch64-darwin.dimosApp-x86_64-linux
+
+# what the pages use of Desktop's page that isn't an endpoint (spec v1.11)
+frontend:
+    css:
+        - --dimos-desktop--effect--radius-lg
+        - --dimos-desktop--effect--radius-pill
+        - --dimos-desktop--effect--radius-sm
+        - --dimos-desktop--font--body
+        - --dimos-desktop--font--display
+        - --dimos-desktop--font--mono
+        - --dimos-desktop--icon--primary
+        - --dimos-desktop--icon--secondary
+        - --dimos-desktop--line--hair
+        - --dimos-desktop--line--normal
+        - --dimos-desktop--line--strong
+        - --dimos-desktop--mode--dark
+        - --dimos-desktop--primary--bg--page
+        - --dimos-desktop--primary--bg--panel
+        - --dimos-desktop--primary--fg--accent
+        - --dimos-desktop--primary--fg--danger
+        - --dimos-desktop--primary--fg--muted
+        - --dimos-desktop--primary--fg--normal
+        - --dimos-desktop--primary--fg--ok
+        - --dimos-desktop--primary--fg--warn
+        - --dimos-desktop--text--display-case
+        - --dimos-desktop--text--display-track
+        - --dimos-desktop--text--label-case
+        - --dimos-desktop--text--label-track
+        - --dimos-desktop--view--bg

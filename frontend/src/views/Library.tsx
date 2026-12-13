@@ -26,6 +26,7 @@ import {
     useConfirm,
     useMobile,
     usePrompt,
+    useInDesktopShell,
 } from "dimos-react"
 import {
     api,
@@ -65,6 +66,7 @@ export const fail = (error: unknown) => toast.error(String((error as Error)?.mes
 type Item = Recording | RrdFile
 
 export function Library({ transfer = false }: { transfer?: boolean }) {
+    const framed = useInDesktopShell()
     const [sorting, setSorting] = usePersistentState<
         { sort: SortKey; order: Order }
     >("dim-recordings.sorting", {
@@ -644,7 +646,7 @@ export function Library({ transfer = false }: { transfer?: boolean }) {
                 <header className="rec-list-head">
                     <div className="rec-row-flex">
                         {/* inside Desktop, its window bar already names the app, so the buttons start the row */}
-                        {globalThis.parent === globalThis.self && <Text className="rec-title">Recordings</Text>}
+                        {!framed && <Text className="rec-title">Recordings</Text>}
                         <span className="rec-grow" />
                         {onDrives > 0 && (
                             <Button

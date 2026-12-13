@@ -269,7 +269,8 @@ export function replayRoutes({ library }: Services): Route[] {
             description:
                 "The playback stream (a websocket the page opens): it sends {op:sub, id, stream, as: lcm | image | cloud | " +
                 "header} and {op:at, t, mode: play | scrub | pause, seq}; the backend answers with what each stream has at " +
-                "the playhead (binary: u32 header length, JSON header, payload) and {op:done, seq}",
+                "the playhead (binary: u32 header length, JSON header, payload), {op:clear, id} when a stream has no sample " +
+                "yet at the playhead, and {op:done, seq}",
             params: ID,
             handler: async ({ id }, request) => {
                 if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
@@ -357,7 +358,7 @@ export function replayRoutes({ library }: Services): Route[] {
                 stream: { type: "string", description: "image stream (default: the main camera)" },
                 t: {
                     type: "number",
-                    description: "seconds since the start (default 0)",
+                    description: "seconds since the start (omit for the stream's first frame)",
                 },
             },
             handler: async ({ id, stream, t }) => {
@@ -379,8 +380,18 @@ export function replayRoutes({ library }: Services): Route[] {
                     if (!times.length) {
                         throw new HttpError(404, `${meta.name} has no messages`)
                     }
-                    const start = await recordingStart(source)
-                    const i = Math.max(0, atOrBefore(times, start + (Number(t) || 0)))
+                    let i = 0
+                    if (t !== undefined && t !== "") {
+                        const offset = Number(t)
+                        if (!Number.isFinite(offset)) {
+                            throw new HttpError(400, "t must be a number")
+                        }
+                        const start = await recordingStart(source)
+                        i = atOrBefore(times, start + offset)
+                        if (i < 0) {
+                            throw new HttpError(404, `${meta.name} has no frame at or before ${offset} s`)
+                        }
+                    }
                     const image = decodeImage(meta, await source.read(meta.name, i))
                     if (!image) {
                         throw new HttpError(500, "couldn't read that frame")

@@ -431,7 +431,12 @@ export class Session {
                 at = 0
             }
             if (at < 0) {
-                sub.last = -1
+                if (sub.last >= 0) {
+                    sub.last = -1
+                    sub.lastQuality = "low"
+                    sub.lastSentT = -Infinity
+                    this.send(JSON.stringify({ op: "clear", id: sub.id }))
+                }
                 continue
             }
             const small = sub.as === "lcm" &&

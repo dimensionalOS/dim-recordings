@@ -13,7 +13,7 @@ import {
     Select,
     Text,
 } from "dimos-react"
-import { isDepthStream, type Topic } from "./source.ts"
+import { isDepthStream, type ReplaySource, type Topic } from "./source.ts"
 
 export interface CameraPanelState {
     id: number
@@ -48,7 +48,8 @@ function pickDefault(topics: Topic[]): Topic | null {
 }
 
 function CameraPanel(
-    { panel, index, topics, isMain, mobile, onChange, onClose, onMain }: {
+    { source, panel, index, topics, isMain, mobile, onChange, onClose, onMain }: {
+        source: ReplaySource
         panel: CameraPanelState
         index: number
         topics: Topic[]
@@ -60,6 +61,18 @@ function CameraPanel(
     },
 ) {
     const [info, setInfo] = useState<ImageInfo | null>(null)
+    const [generation, setGeneration] = useState(0)
+    useEffect(() => {
+        setInfo(null)
+    }, [panel.key])
+    useEffect(() => {
+        return source.onClear((key) => {
+            if (key === panel.key || (panel.overlay && key === panel.overlay)) {
+                setInfo(null)
+                setGeneration((n) => n + 1)
+            }
+        })
+    }, [source, panel.key, panel.overlay])
     const topic = topics.find((other) => other.key === panel.key) ?? null
     const depth = topic ? isDepthStream(topic.name) : false
     const overlays = topics.filter((other) => IMAGE_OVERLAY_TYPES.includes(other.type))
@@ -134,6 +147,7 @@ function CameraPanel(
     )
     const view = (
         <ImageView
+            key={`${panel.key}#${generation}`}
             className="rp-camera-image"
             topic={panel.key || null}
             encoding={depth ? "dimos_lcm_depth" : "dimos_lcm_image"}
@@ -174,7 +188,8 @@ function CameraPanel(
     )
 }
 
-export function CameraPanels({ topics, state, onState, mobile }: {
+export function CameraPanels({ source, topics, state, onState, mobile }: {
+    source: ReplaySource
     topics: Topic[]
     state: CameraState
     onState: (update: (old: CameraState) => CameraState) => void
@@ -224,6 +239,7 @@ export function CameraPanels({ topics, state, onState, mobile }: {
             {panels.map((panel, index) => (
                 <CameraPanel
                     key={panel.id}
+                    source={source}
                     panel={panel}
                     index={index}
                     topics={topics}

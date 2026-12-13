@@ -14,7 +14,7 @@ import { atOrBefore, openSource, type Source } from "../backend/replay/source.ts
 import { handle } from "../backend/http.ts"
 import { buildRoutes, INFO } from "../backend/routes.ts"
 import { makeServices } from "../backend/services.ts"
-import { range, tempDir, writeDb } from "./fixtures.ts"
+import { range, tempDir, writeDb, writeMcap } from "./fixtures.ts"
 
 const T0 = 1_780_000_000
 
@@ -296,11 +296,13 @@ async function session(
         }
     }
     const take = () => sent.splice(0)
+    const takeTexts = () => texts.splice(0)
     return {
         source,
         player,
         at,
         take,
+        takeTexts,
         tfIndex: (stream: string) => tfIndexes.get(stream)!,
         close: () => (player.close(), opened.close()),
     }
@@ -813,4 +815,135 @@ Deno.test("api: raw gives a message's bytes as published, a .db's lz4 framing un
     )
     await closeAll()
     await Deno.remove(dir, { recursive: true })
+})
+
+/** CompressedImage payload with distinct bytes per sample (`tag`) so tests verify exact frame identity. */
+const jpegFrame = (frameId: string, tag: number) =>
+    lcmEncode("sensor_msgs.CompressedImage", {
+        header: { frame_id: frameId },
+        format: "jpeg",
+        data: new Uint8Array([0xff, 0xd8, 0xff, 0xfe, 0x00, 0x03, tag, 0xff, 0xd9]),
+    })
+
+async function staggeredCameras(dir: string) {
+    const odom = range(T0, 21, 0.5), wide = range(T0, 11, 1), wrist = [T0 + 4, T0 + 6, T0 + 8]
+    const dbPath = join(dir, "staggered.db")
+    writeDb(dbPath, [
+        { name: "odom", payload: "dimos.msgs.geometry_msgs.PoseStamped.PoseStamped", times: odom, blob: pose },
+        {
+            name: "color_image",
+            payload: "dimos.msgs.sensor_msgs.CompressedImage.CompressedImage",
+            times: wide,
+            blob: (i) => jpegFrame("color_image", i),
+        },
+        {
+            name: "wrist_camera",
+            payload: "dimos.msgs.sensor_msgs.CompressedImage.CompressedImage",
+            times: wrist,
+            blob: (i) => jpegFrame("wrist_camera", 100 + i),
+        },
+    ])
+    await writeMcap(join(dir, "staggered.mcap"), [
+        { topic: "/odom", encoding: "lcm", schema: "geometry_msgs/msg/PoseStamped", times: odom, data: pose },
+        {
+            topic: "/color_image",
+            encoding: "lcm",
+            schema: "sensor_msgs/msg/CompressedImage",
+            times: wide,
+            data: (i) => jpegFrame("color_image", i),
+        },
+        {
+            topic: "/wrist_camera",
+            encoding: "lcm",
+            schema: "sensor_msgs/msg/CompressedImage",
+            times: wrist,
+            data: (i) => jpegFrame("wrist_camera", 100 + i),
+        },
+    ])
+    return dbPath
+}
+
+Deno.test("api: frame at an explicit time before a camera starts returns 404 while a valid second camera returns its frame", async () => {
+    const dir = await tempDir()
+    await staggeredCameras(dir)
+    const routes = buildRoutes(
+        makeServices({ recordingsDir: dir, dataDir: await tempDir(), desktopUrl: "", appName: "dim-recordings" }),
+    )
+    const get = (url: string) => handle(new Request(`http://app/${url}`), routes, INFO)
+    try {
+        for (const id of ["staggered.db", "staggered.mcap"]) {
+            for (const early of [0, 1.5, 3.99]) {
+                assertEquals((await get(`api/replay/${id}/frame?stream=wrist_camera&t=${early}`))!.status, 404)
+            }
+            const wide = (await get(`api/replay/${id}/frame?stream=color_image&t=1.5`))!
+            assertEquals([wide.status, wide.headers.get("x-message-time")], [200, String(T0 + 1)])
+            assertEquals(new Uint8Array(await wide.arrayBuffer())[6], 1)
+            for (const valid of [4, 5.5]) {
+                const wrist = (await get(`api/replay/${id}/frame?stream=wrist_camera&t=${valid}`))!
+                assertEquals([wrist.status, wrist.headers.get("x-message-time")], [200, String(T0 + 4)])
+                assertEquals(new Uint8Array(await wrist.arrayBuffer())[6], 100)
+            }
+            const omitted = (await get(`api/replay/${id}/frame?stream=wrist_camera`))!
+            assertEquals([omitted.status, omitted.headers.get("x-message-time")], [200, String(T0 + 4)])
+            assertEquals((await get(`api/replay/${id}/frame?stream=wrist_camera&t=abc`))!.status, 400)
+        }
+    } finally {
+        await closeAll()
+        await Deno.remove(dir, { recursive: true })
+    }
+})
+
+Deno.test("player: seeking backward before a late camera starts clears only that stream and preserves playback", async () => {
+    const dir = await tempDir()
+    const p = await session(await staggeredCameras(dir))
+    try {
+        p.player.onText(JSON.stringify({ op: "sub", id: 1, stream: "color_image", as: "image", maxHz: 30 }))
+        p.player.onText(JSON.stringify({ op: "sub", id: 2, stream: "wrist_camera", as: "image", maxHz: 30 }))
+        p.player.onText(JSON.stringify({ op: "sub", id: 3, stream: "odom", as: "lcm" }))
+        // Cold early visit: wide camera and odom deliver; wrist has no sample and sends no clear.
+        await p.at(T0 + 1.5, "pause")
+        const cold = p.take()
+        assertEquals(
+            [
+                cold.find((m) => m.header.s === 1)?.header.t,
+                cold.find((m) => m.header.s === 2),
+                cold.find((m) => m.header.s === 3)?.header.t,
+            ],
+            [T0 + 1, undefined, T0 + 1.5],
+        )
+        assertEquals(p.takeTexts().filter((m) => m.op === "clear"), [])
+
+        // Visit 8.5 s so wrist displays its 8 s frame, then seek backward to 1.5 s.
+        await p.at(T0 + 8.5, "pause")
+        assertEquals(p.take().find((m) => m.header.s === 2)?.header.t, T0 + 8)
+        p.takeTexts()
+        await p.at(T0 + 1.5, "pause")
+        const back = p.take()
+        assertEquals(
+            [
+                back.find((m) => m.header.s === 1)?.header.t,
+                back.find((m) => m.header.s === 2),
+                back.find((m) => m.header.s === 3)?.header.t,
+            ],
+            [T0 + 1, undefined, T0 + 1.5],
+        )
+        assertEquals(p.takeTexts().filter((m) => m.op === "clear"), [{ op: "clear", id: 2 }])
+
+        // Staying before wrist starts does not duplicate clears; resuming play delivers wrist and odom normally.
+        await p.at(T0 + 0.5, "pause")
+        p.take()
+        assertEquals(p.takeTexts().filter((m) => m.op === "clear"), [])
+        await p.at(T0 + 1.5, "play")
+        p.take()
+        await p.at(T0 + 2.5, "play")
+        assertEquals(p.take().find((m) => m.header.s === 2)?.header.t, T0 + 4)
+        await p.at(T0 + 3.5, "play")
+        assertEquals(
+            p.take().filter((m) => m.header.s === 3).map((m) => (m.header.t as number) - T0),
+            [3, 3.5],
+        )
+    } finally {
+        p.close()
+        await Deno.remove(dir, { recursive: true })
+    }
 })

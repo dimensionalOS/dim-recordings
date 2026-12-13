@@ -347,7 +347,13 @@ function ReplayView({ overview, source, onReload }: {
                         />
                     )}
                 </Scene3D>
-                <CameraPanels topics={source.topics} state={cameras} onState={setCameras} mobile={mobile} />
+                <CameraPanels
+                    source={source}
+                    topics={source.topics}
+                    state={cameras}
+                    onState={setCameras}
+                    mobile={mobile}
+                />
                 {head.scrubbing
                     ? <Badge className="rp-scrub-hint" tone="info">scrubbing · thumbnails until you let go</Badge>
                     : waiting && (

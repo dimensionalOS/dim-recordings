@@ -482,7 +482,13 @@ Deno.test("edit .db in place: rename, duplicate, delete a stream; the file reads
 Deno.test(".db stream names with quotes, ; and -- read their own tables and never run as SQL", async () => {
     const dir = await tempDir()
     const path = join(dir, "run.db")
-    const hostile = [`a" UNION SELECT 1 --`, `b"; DROP TABLE victim; --`, "c' OR 1=1 --", "d; DELETE FROM victim", "e f/g"]
+    const hostile = [
+        `a" UNION SELECT 1 --`,
+        `b"; DROP TABLE victim; --`,
+        "c' OR 1=1 --",
+        "d; DELETE FROM victim",
+        "e f/g",
+    ]
     writeDb(
         path,
         hostile.map((name, index) => ({

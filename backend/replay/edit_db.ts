@@ -26,7 +26,6 @@ const SHADOWS = ["_rtree_node", "_rtree_parent", "_rtree_rowid"]
 
 export const STREAM_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/
 
-
 /** the sqlite-vec extension's path, when this machine has one (the nix build sets it) */
 export function sqliteVecPath(): string | null {
     return Deno.env.get("DIM_RECORDINGS_SQLITE_VEC") || null

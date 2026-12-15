@@ -15,6 +15,7 @@ import { handle } from "../backend/http.ts"
 import { buildRoutes, INFO } from "../backend/routes.ts"
 import { makeServices } from "../backend/services.ts"
 import { range, tempDir, writeDb } from "./fixtures.ts"
+import { quoteName } from "../backend/recordings/sqlite.ts"
 
 const T0 = 1_780_000_000
 
@@ -477,6 +478,11 @@ Deno.test("edit .db in place: rename, duplicate, delete a stream; the file reads
         name,
     ) => !/-(wal|shm|journal)$/.test(name))
     assertEquals(files, ["run.db"])
+})
+
+Deno.test("a table name with a NUL byte is refused, not quoted", () => {
+    assertThrows(() => quoteName("foo\0bar"), Error, 'table name "foo\\u0000bar" contains a NUL byte')
+    assertEquals(quoteName('a"b'), '"a""b"')
 })
 
 Deno.test(".db stream names with quotes, ; and -- read their own tables and never run as SQL", async () => {

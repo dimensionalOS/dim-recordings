@@ -407,6 +407,14 @@ body {
     right: 12px;
     bottom: 64px;
 }
+/* the view cube sits left of that column of buttons (32px wide in dimos-react), so it never covers them at any size */
+.rp-scene .dr-scene-viewcube {
+    right: calc(12px + 32px + 10px);
+}
+/* and the TF note (top left) stops short of the cube (96px in dimos-react) */
+.rp-scene .dr-tf-footnote {
+    max-width: calc(100% - 10px - (12px + 32px + 10px) - 96px - 10px);
+}
 .rp-title {
     overflow: hidden;
     text-overflow: ellipsis;
@@ -518,6 +526,20 @@ body {
     border: 1px solid var(--dimos-desktop--line--strong);
     border-radius: var(--dimos-desktop--effect--radius-lg);
     overflow: hidden;
+    container: rp-corner / size;
+}
+/* in the corner the buttons go to its bottom (the add-camera button they clear is hidden), in a row when it's wide and
+   short, and the TF note (the full view's) stays off them */
+.rp-camera-main .rp-scene-controls {
+    bottom: 8px;
+}
+@container rp-corner (orientation: landscape) {
+    .rp-scene .rp-scene-controls {
+        flex-direction: row;
+    }
+}
+.rp-camera-main .dr-tf-footnote {
+    display: none;
 }
 .rp-camera-main .rp-side {
     display: none;

@@ -48,12 +48,13 @@ function pickDefault(topics: Topic[]): Topic | null {
 }
 
 function CameraPanel(
-    { panel, index, topics, isMain, mobile, onChange, onClose, onMain }: {
+    { panel, index, topics, isMain, mobile, has3d, onChange, onClose, onMain }: {
         panel: CameraPanelState
         index: number
         topics: Topic[]
         isMain: boolean
         mobile: boolean
+        has3d: boolean
         onChange: (patch: Partial<CameraPanelState>) => void
         onClose: () => void
         onMain: () => void
@@ -124,12 +125,18 @@ function CameraPanel(
                     />
                 </>
             )}
-            <IconButton
-                icon={isMain ? "shrink" : "expand"}
-                size="sm"
-                label={isMain ? "Back to the 3D view" : "Fill the stage (3D becomes a corner)"}
-                onClick={onMain}
-            />
+            {(has3d || !isMain) && (
+                <IconButton
+                    icon={isMain ? "shrink" : "expand"}
+                    size="sm"
+                    label={isMain
+                        ? "Back to the 3D view"
+                        : has3d
+                        ? "Fill the stage (3D becomes a corner)"
+                        : "Fill the stage"}
+                    onClick={onMain}
+                />
+            )}
         </>
     )
     const view = (
@@ -174,11 +181,13 @@ function CameraPanel(
     )
 }
 
-export function CameraPanels({ topics, state, onState, mobile }: {
+export function CameraPanels({ topics, state, onState, mobile, has3d }: {
     topics: Topic[]
     state: CameraState
     onState: (update: (old: CameraState) => CameraState) => void
     mobile: boolean
+    /** the recording draws in 3D (else the main camera can't give the stage back to it) */
+    has3d: boolean
 }) {
     const { panels, main, seeded } = state
 
@@ -229,6 +238,7 @@ export function CameraPanels({ topics, state, onState, mobile }: {
                     topics={topics}
                     isMain={main === panel.id}
                     mobile={mobile}
+                    has3d={has3d}
                     onChange={(patch) => update(panel.id, patch)}
                     onClose={() => close(panel.id)}
                     onMain={() =>

@@ -479,6 +479,61 @@ Deno.test("edit .db in place: rename, duplicate, delete a stream; the file reads
     assertEquals(files, ["run.db"])
 })
 
+Deno.test(".db stream names with quotes, ; and -- read their own tables and never run as SQL", async () => {
+    const dir = await tempDir()
+    const path = join(dir, "run.db")
+    const hostile = [`a" UNION SELECT 1 --`, `b"; DROP TABLE victim; --`, "c' OR 1=1 --", "d; DELETE FROM victim", "e f/g"]
+    writeDb(
+        path,
+        hostile.map((name, index) => ({
+            name,
+            payload: "dimos.msgs.geometry_msgs.PoseStamped.PoseStamped",
+            times: range(T0 + index, 3, 0.1),
+            blob: (i: number) => pose(index * 10 + i),
+        })),
+    )
+    const db = new DatabaseSync(path)
+    db.exec("CREATE TABLE victim (x INTEGER); INSERT INTO victim VALUES (1)")
+    db.close()
+    const report = await inspect(path)
+    assertEquals(report.streams.map((s) => [s.name, s.count]), hostile.toSorted().map((name) => [name, 3]))
+    const source = await openSource(path)
+    try {
+        for (const [index, name] of hostile.entries()) {
+            assertEquals(await source.read(name, 2), pose(index * 10 + 2), name)
+        }
+    } finally {
+        source.close()
+    }
+    for (const name of hostile) {
+        editDb(path, { op: "delete", stream: name })
+    }
+    const after = new DatabaseSync(path)
+    try {
+        assertEquals(after.prepare("SELECT count(*) AS n FROM victim").get(), { n: 1 })
+        assertEquals(after.prepare("SELECT count(*) AS n FROM _streams").get(), { n: 0 })
+    } finally {
+        after.close()
+    }
+})
+
+Deno.test("edit .db: a table declaration with a second statement in it only creates the copy", async () => {
+    const { path } = await sampleDb()
+    const db = new DatabaseSync(path)
+    db.exec("CREATE TABLE victim (x INTEGER); INSERT INTO victim VALUES (1); PRAGMA writable_schema = ON")
+    const declaration = (db.prepare("SELECT sql FROM sqlite_master WHERE name = 'odom'").get() as { sql: string }).sql
+    db.prepare("UPDATE sqlite_master SET sql = ? WHERE name = 'odom'").run(`${declaration}; DROP TABLE victim`)
+    db.close()
+    editDb(path, { op: "duplicate", stream: "odom", to: "odom_copy" })
+    const after = new DatabaseSync(path)
+    try {
+        assertEquals(after.prepare("SELECT count(*) AS n FROM victim").get(), { n: 1 })
+        assertEquals(after.prepare("SELECT count(*) AS n FROM odom_copy").get(), { n: 100 })
+    } finally {
+        after.close()
+    }
+})
+
 Deno.test("edit .mcap in place: rename, duplicate, delete a topic; indexed and linear reads agree", async () => {
     const dir = await tempDir()
     const path = await sampleMcap(dir)

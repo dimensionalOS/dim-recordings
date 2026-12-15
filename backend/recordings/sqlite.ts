@@ -23,6 +23,7 @@ export async function openDb(path: string): Promise<DatabaseSync> {
     return new DatabaseSync(uri, { readOnly: true })
 }
 
+/** `name` as an SQL identifier: double-quoted with any `"` inside doubled, so a table name from a file can't end the quote. */
 export function quoteName(name: string) {
     return `"${name.replaceAll('"', '""')}"`
 }

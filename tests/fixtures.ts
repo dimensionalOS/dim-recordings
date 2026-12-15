@@ -3,6 +3,7 @@
 import { DatabaseSync } from "node:sqlite"
 import { McapWriter } from "../backend/deps.ts"
 import { fingerprint } from "../backend/replay/lcm.ts"
+import { quoteName } from "../backend/recordings/sqlite.ts"
 
 export async function tempDir() {
     return await Deno.makeTempDir({ prefix: "dim_recordings_test_" })
@@ -111,11 +112,13 @@ export function writeDb(path: string, streams: StreamSpec[]) {
             stream.name,
             JSON.stringify({ payload_module: stream.payload, codec_id: stream.codec ?? "lcm" }),
         )
-        db.exec(`CREATE TABLE "${stream.name}" (id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL UNIQUE)`)
-        db.exec(`CREATE TABLE "${stream.name}_blob" (id INTEGER PRIMARY KEY, data BLOB NOT NULL)`)
+        const table = quoteName(stream.name)
+        const blobTable = quoteName(`${stream.name}_blob`)
+        db.exec(`CREATE TABLE ${table} (id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL UNIQUE)`)
+        db.exec(`CREATE TABLE ${blobTable} (id INTEGER PRIMARY KEY, data BLOB NOT NULL)`)
         stream.times.forEach((ts, i) => {
-            const { lastInsertRowid } = db.prepare(`INSERT INTO "${stream.name}" (ts) VALUES (?)`).run(ts)
-            db.prepare(`INSERT INTO "${stream.name}_blob" VALUES (?, ?)`).run(
+            const { lastInsertRowid } = db.prepare(`INSERT INTO ${table} (ts) VALUES (?)`).run(ts)
+            db.prepare(`INSERT INTO ${blobTable} VALUES (?, ?)`).run(
                 lastInsertRowid,
                 stream.blob ? stream.blob(i) : new Uint8Array([0]),
             )

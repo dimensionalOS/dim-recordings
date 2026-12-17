@@ -216,6 +216,7 @@ function ReplayView({ overview, source, onReload }: {
 
     const lanes = useStreamLanes({
         overview,
+        source,
         expanded,
         layers,
         onEdited: (renamed) => {
@@ -260,7 +261,7 @@ function ReplayView({ overview, source, onReload }: {
     const mainCamera = stageCameras.main !== null && cameras.panels.some((panel) => panel.id === stageCameras.main)
 
     return (
-        <div className={`rp-page ${mobile ? "rp-mobile" : ""}`} data-testid="replayer">
+        <div className={`rp-page ${mobile ? "rp-mobile" : ""}`} data-testid="replayer" inert={!!lanes.dialogs}>
             <TopBar
                 left={
                     <>
@@ -403,8 +404,9 @@ function ReplayView({ overview, source, onReload }: {
                 lanes={lanes.lanes}
                 view={lanes.view}
                 onViewChange={lanes.setView}
-                keyboard
+                keyboard={!lanes.dialogs}
             />
+            {lanes.dialogs}
         </div>
     )
 }

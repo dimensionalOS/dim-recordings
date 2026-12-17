@@ -89,7 +89,14 @@ export const replayApi = {
             `api/recordings/${enc(id)}/streams/${enc(stream)}/duplicate`,
             name ? { name } : {},
         ),
+    /** Latest indexed message at or before t seconds from the start. Large recordings may skip samples. */
+    message: (id: string, stream: string, t: number) =>
+        call<StreamMessage>("GET", `api/replay/${enc(id)}/message?stream=${enc(stream)}&t=${t}`),
 }
+
+export type StreamMessage =
+    | { stream: string; note: string; message: null }
+    | { stream: string; time: number; offset: number; message: unknown }
 
 /** 83.4 → "1:23.4"; over an hour "1:02:03" */
 export function clock(seconds: number): string {

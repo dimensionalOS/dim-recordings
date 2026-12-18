@@ -6,15 +6,18 @@ import { useEffect, useMemo, useState } from "react"
 import {
     Badge,
     Button,
+    copyText,
     EmptyState,
     ErrorBoundary,
     IconButton,
     PlaybackBar,
     Spinner,
     Text,
+    toast,
     TopBar,
     useBackendEvents,
     useMobile,
+    usePrompt,
 } from "dimos-react"
 import {
     FrameHighlight,
@@ -32,7 +35,7 @@ import {
 } from "dimos-react/three"
 import { useStore } from "../replay/store.ts"
 import { DataSourceProvider } from "dimos-react"
-import { go } from "../App.tsx"
+import { go, replayHash } from "../App.tsx"
 import { usePersistentState } from "../typed.ts"
 import { bytes } from "../api.ts"
 import { clock, type Overview, replayApi } from "../replay/api.ts"
@@ -47,24 +50,48 @@ import { UrdfRobot } from "../replay/urdf_robot.tsx"
 import { descriptionStream } from "../replay/urdf_streams.ts"
 import { DEFAULT_SIM, defaultSim, type SimSettings, SimWorld, useRecordingScene } from "../replay/sim_world.tsx"
 
-export function Replay({ id }: { id: string }) {
+function inRecording({ start, end }: Overview, t: number) {
+    return Number.isFinite(start) && Number.isFinite(end) && Number.isFinite(t) && start <= t && t <= end
+}
+
+export function Replay({ id, at }: { id: string; at?: number }) {
     const [overview, setOverview] = useState<Overview | null>(null)
     const [error, setError] = useState<string | null>(null)
     // bumped when the file changes under us (a stream edit): the view is rebuilt on the new file, same playhead
     const [version, setVersion] = useState(0)
-    const [carried, setCarried] = useState<Partial<Playhead> | null>(null)
+    const [carried, setCarried] = useState<Partial<Playhead>>(at === undefined ? {} : { t: at })
 
     useEffect(() => {
+        if (
+            id.includes("\0") ||
+            id.split("/").some((part) => !part || part === "." || part === "..")
+        ) {
+            setError("Invalid recording link.")
+            return
+        }
         let gone = false
         setError(null)
         replayApi.overview(id).then(
-            (data) => !gone && setOverview(data),
-            (e) => !gone && setError(String(e.message ?? e)),
+            (data) => {
+                if (gone) return
+                if (data?.id !== id) return setError("The recording does not match this link.")
+                if (carried.t !== undefined && !inRecording(data, carried.t)) {
+                    return setError("This moment is outside the recording.")
+                }
+                setOverview(data)
+            },
+            (e) => {
+                if (gone) return
+                const message = String(e?.message ?? e)
+                setError(
+                    `${message}. The file may be unfinished (still recording), damaged, or missing the streams the Replayer draws; try another recording.`,
+                )
+            },
         )
         return () => {
             gone = true
         }
-    }, [id, version])
+    }, [id, version, carried])
 
     const back = (
         <Button
@@ -80,8 +107,8 @@ export function Replay({ id }: { id: string }) {
                 layer
                 icon="warn"
                 tone="warn"
-                title={`Couldn't open ${id}`}
-                message={`${error}. The file may be unfinished (still recording), damaged, or missing the streams the Replayer draws; try another recording.`}
+                title={id ? `Couldn't open ${id}` : "Couldn't open this replay link"}
+                message={error}
                 actions={back}
                 data-testid="onboard-replay-error"
             />
@@ -120,7 +147,7 @@ export function Replay({ id }: { id: string }) {
         >
             <LiveReplay
                 overview={overview}
-                initial={carried ?? undefined}
+                initial={carried}
                 onReload={(playhead) => {
                     setCarried(playhead)
                     setOverview(null)
@@ -190,6 +217,7 @@ function ReplayView({ overview, source, onReload }: {
     const { damaged } = useStore(source.status)
     const [goOnDamaged, setGoOnDamaged] = useState(false)
     const mobile = useMobile()
+    const prompt = usePrompt()
     const [tab, setTab] = useState<SideTab | null>(() => (matchMedia("(max-width: 720px)").matches ? null : "layers"))
     const [expanded, setExpanded] = usePersistentState("replay.timeline.expanded", false)
     const [savedSettings, setSettings] = usePersistentState<ReplaySettings>("replay.view.v2", DEFAULT_SETTINGS)
@@ -259,6 +287,18 @@ function ReplayView({ overview, source, onReload }: {
     const stageCameras = has3d || cameras.main !== null ? cameras : { ...cameras, main: cameras.panels[0]?.id ?? null }
     const mainCamera = stageCameras.main !== null && cameras.panels.some((panel) => panel.id === stageCameras.main)
 
+    const copyMoment = async () => {
+        const { t } = source.playhead.get()
+        if (!inRecording(overview, t)) return toast.error("This moment is outside the recording.")
+        if (location.origin === "null") return toast.error("Open this recording on the server to copy a link.")
+        const link = location.origin + location.pathname + replayHash(overview.id, t)
+        if (await copyText(link).catch(() => false)) {
+            toast.ok("Link copied")
+        } else {
+            prompt({ title: "Copy this link manually", defaultValue: link, confirmLabel: "Done" })
+        }
+    }
+
     return (
         <div className={`rp-page ${mobile ? "rp-mobile" : ""}`} data-testid="replayer">
             <TopBar
@@ -270,6 +310,7 @@ function ReplayView({ overview, source, onReload }: {
                             onClick={() => go({ view: "library" })}
                         />
                         <Text mono className="rp-title" title={overview.name}>{overview.name}</Text>
+                        <IconButton icon="link" label="Copy link to this moment" onClick={copyMoment} />
                     </>
                 }
                 right={has3d && (

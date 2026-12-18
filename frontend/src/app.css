@@ -166,6 +166,7 @@ body {
 
 /* the inspector */
 .rec-detail {
+    container: rec-detail / inline-size;
     display: flex;
     flex-direction: column;
     gap: 12px;
@@ -207,6 +208,12 @@ body {
     grid-template-columns: minmax(0, 1.2fr) minmax(260px, 1fr);
     gap: 18px;
 }
+/* Keep room for the clocks and view selector when the list is still beside the inspector. */
+@container rec-detail (max-width: 600px) {
+    .rec-hero {
+        grid-template-columns: 1fr;
+    }
+}
 .rec-preview-col {
     display: flex;
     flex-direction: column;
@@ -239,6 +246,40 @@ body {
     position: absolute;
     left: 8px;
     bottom: 8px;
+}
+.rec-film[data-view^="camera:"] .rec-preview-tag {
+    pointer-events: none;
+    max-width: min(48ch, 100% - 16px);
+    padding-inline: 6px;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    color: var(--dimos-desktop--primary--fg--normal);
+    background: var(--dimos-desktop--primary--bg--panel);
+}
+/* Give the caption its own row so it can't cover the route or its endpoints. */
+.rec-film[data-view^="path:"] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+}
+.rec-film[data-view^="path:"] > svg {
+    position: static;
+}
+.rec-film[data-view^="path:"] > .rec-preview-tag {
+    position: static;
+    justify-self: start;
+    margin: 0 8px 8px;
+    padding-inline: 6px;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 .rec-preview-note {
     position: absolute;

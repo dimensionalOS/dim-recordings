@@ -46,14 +46,16 @@ function stridesOf(counts: number[]): number[] {
 /** lets the server answer others between pages of an index read (a yield, no wait) */
 const yieldThread = () => new Promise((resolve) => setTimeout(resolve, 0))
 
+export type MessageTimes = { logTime?: bigint; publishTime?: bigint }
+
 export interface Source {
     readonly format: "db" | "mcap"
     readonly path: string
     readonly streams: StreamMeta[]
     /** message times of one stream (read on first use, then kept) */
     index(stream: string): Promise<StreamIndex>
-    /** the stored payload of message `i` (in time order) */
-    read(stream: string, i: number): Promise<Uint8Array>
+    /** The stored payload of message `i`. MCAP can also return its exact log time (lost in the Float64 index). */
+    read(stream: string, i: number, info?: MessageTimes): Promise<Uint8Array>
     /** why part of the file can't be trusted (an .mcap chunk that fails its checksum), once one is read; it still plays */
     damaged?: string | null
     /** told the first time a damaged part is read */
@@ -439,14 +441,19 @@ class McapSource implements Source {
     }
 
     /** a chunk's records, decompressed (an LRU keeps the last ~96 MB) */
-    async #chunk(c: number): Promise<Uint8Array> {
+    async #chunk(c: number, bounded: boolean): Promise<Uint8Array> {
+        const chunk = this.#chunks[c]
         const cached = this.#cache.get(c)
+        // Bound both disk reads and expansion, even across cache hits. lz4.decompress allocates its own output.
+        const limit = 8 * 1024 * 1024
+        if (bounded && (chunk.length > limit || chunk.compression === "lz4" || (cached?.length ?? 0) > limit)) {
+            throw new Error("unsupported chunk for comparison")
+        }
         if (cached) {
             this.#cache.delete(c)
             this.#cache.set(c, cached)
             return cached
         }
-        const chunk = this.#chunks[c]
         const record = await this.mcap.read(chunk.start, chunk.length)
         const view = new DataView(
             record.buffer,
@@ -456,6 +463,7 @@ class McapSource implements Source {
         // opcode u8, length u64, start u64, end u64, uncompressed size u64, crc u32, compression string, records u64 + bytes
         let at = 1 + 8 + 8 + 8
         const uncompressedSize = Number(view.getBigUint64(at, true))
+        if (bounded && uncompressedSize > limit) throw new Error("chunk too large for comparison")
         const crc = view.getUint32(at + 8, true)
         at += 8 + 4
         const compressionLength = view.getUint32(at, true)
@@ -491,9 +499,9 @@ class McapSource implements Source {
         return records
     }
 
-    async read(stream: string, i: number): Promise<Uint8Array> {
+    async read(stream: string, i: number, info?: MessageTimes): Promise<Uint8Array> {
         const index = await this.index(stream) as McapIndex
-        const records = await this.#chunk(index.chunks[i])
+        const records = await this.#chunk(index.chunks[i], !!info)
         const offset = index.offsets[i]
         const view = new DataView(
             records.buffer,
@@ -502,6 +510,16 @@ class McapSource implements Source {
         )
         // Message: opcode u8, length u64, channel u16, sequence u32, log time u64, publish time u64, data
         const length = Number(view.getBigUint64(offset + 1, true))
+        if (info) {
+            const channel = view.getUint16(offset + 9, true)
+            info.logTime = view.getBigUint64(offset + 15, true)
+            if (channel !== this.#channelOf.get(stream) || Number(info.logTime) / 1e9 !== index.times[i]) {
+                throw new Error("misindexed message")
+            }
+            if (this.mcap.reader.channelsById.get(channel)?.metadata.get("dimos.observation_time") === "publish_time") {
+                info.publishTime = view.getBigUint64(offset + 23, true)
+            }
+        }
         const dataStart = offset + 9 + 2 + 4 + 8 + 8
         return records.subarray(dataStart, offset + 9 + length)
     }

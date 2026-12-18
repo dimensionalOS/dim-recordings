@@ -574,8 +574,10 @@ provides:
         /api/replay/{id}/frame:
             get:
                 description: >-
-                    One camera frame as an image (jpeg, or png for raw pixels): the stream's message at or before time t (seconds
-                    since the start; default the first frame); without a stream, the main camera (color first)
+                    Returns the camera frame at or before t seconds from the start. Defaults to the first frame and the main
+                    camera (color first). With detection, supply both the camera stream and t. Tagged MCAP comparison checks
+                    up to 12 camera records from capture to detection receipt (at most 250 ms). Comparison returns 409 if
+                    there is no unique capture match.
                 parameters:
                     - name: id
                       in: path
@@ -589,6 +591,11 @@ provides:
                       schema:
                           type: string
                       description: "image stream (default: the main camera)"
+                    - name: detection
+                      in: query
+                      schema:
+                          type: string
+                      description: 2D detection stream to compare. Requires explicit stream and t parameters.
                     - name: t
                       in: query
                       schema:

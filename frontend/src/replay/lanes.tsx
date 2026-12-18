@@ -227,6 +227,7 @@ export function useStreamLanes(
     const dialogs = inspection && (
         <MessageDialog
             inspection={inspection}
+            overview={overview}
             source={source}
             onClose={() => setInspection(null)}
         />

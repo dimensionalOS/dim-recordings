@@ -14,7 +14,8 @@ import { atOrBefore, openSource, type Source } from "../backend/replay/source.ts
 import { handle } from "../backend/http.ts"
 import { buildRoutes, INFO } from "../backend/routes.ts"
 import { makeServices } from "../backend/services.ts"
-import { range, tempDir, writeDb } from "./fixtures.ts"
+import { messageOffset } from "../frontend/src/replay/message.ts"
+import { range, tempDir, writeDb, writeMcap } from "./fixtures.ts"
 import { quoteName } from "../backend/recordings/sqlite.ts"
 
 const T0 = 1_780_000_000
@@ -880,4 +881,86 @@ Deno.test("api: raw gives a message's bytes as published, a .db's lz4 framing un
     )
     await closeAll()
     await Deno.remove(dir, { recursive: true })
+})
+
+Deno.test("api: compare a selected still by capture time without changing normal frame lookup", async () => {
+    const dir = await tempDir()
+    const png = Uint8Array.from(
+        atob("iVBORw0KGgoAAAANSUhEUgAAACAAAAAYCAAAAAC+OKDoAAAAEUlEQVR4nGNgGAWjYBQwoAEAAxgAAXE4CMoAAAAASUVORK5CYII="),
+        (c) => c.charCodeAt(0),
+    )
+    const type = "sensor_msgs.Image"
+    const objects = "vision_msgs.Detection2D"
+    const header = (nsec: number) => ({ stamp: { sec: T0, nsec } })
+    const pixels = { width: 32, height: 24, encoding: "png", data: png }
+    const frame = (ns: number) => lcmEncode(type, { header: header(ns), ...pixels })
+    const detection = (ns: number) => lcmEncode(objects, { header: header(ns) })
+    const times = [T0 + 0.123456789]
+    const epoch = BigInt(T0) * 1_000_000_000n
+    // Rust Duration rounds the second sample to 123456717 ns. The detector truncates it to 123456716.
+    const lcm = { encoding: "lcm" as const, publishTimes: [epoch, epoch + 123456717n] }
+    const camera = {
+        ...lcm,
+        schema: type,
+        times: [T0 + 0.005, T0 + 0.13],
+        data: (i: number) => frame(i ? 123456789 : 0),
+    }
+    const det = {
+        ...lcm,
+        schema: objects,
+        times: [T0 + 0.155, T0 + 0.255],
+        data: (i: number) => detection(i ? 123456716 : 0),
+    }
+    const truncated = [epoch, epoch + 123456716n]
+    try {
+        writeDb(join(dir, "run.db"), [
+            { name: "cam", payload: type, times, blob: () => frame(123456789) },
+            { name: "det", payload: objects, times, blob: () => detection(123456716) },
+            { name: "off", payload: objects, times, blob: () => detection(123456717) },
+        ])
+        await writeMcap(join(dir, "run.mcap"), [
+            { ...det, topic: "det" },
+            { ...camera, topic: "cam" },
+            { ...camera, topic: "equal", data: (i) => frame(i ? 123456716 : 0) },
+            { ...camera, topic: "nearCam", publishTimes: truncated, data: (i) => frame(i ? 123456715 : 0) },
+            { ...det, topic: "nearDet", publishTimes: truncated, data: (i) => detection(i ? 123456715 : 0) },
+            { ...det, topic: "badDet", publishTimes: truncated },
+            { ...camera, topic: "badCam", publishTimes: truncated },
+            { ...camera, topic: "duplicate", publishTimes: [epoch, epoch], data: () => frame(0) },
+            { ...camera, topic: "wrong", data: () => frame(1) },
+            { ...camera, topic: "untagged", publishTimes: undefined },
+        ])
+        const routes = buildRoutes(
+            makeServices({ recordingsDir: dir, dataDir: dir, desktopUrl: "", appName: "dim-recordings" }),
+        )
+        const get = async (url: string) =>
+            (await handle(new Request("http://app/api/replay/run." + url), routes, INFO))!
+        for (const t of ["", "%20%09"]) {
+            assertEquals((await get("db/frame?stream=cam&detection=det&t=" + t)).status, 400)
+        }
+        const rounded = await get("db/frame?stream=cam&t=0&detection=det")
+        assertEquals(rounded.headers.get("x-capture-time"), T0 + ".123456789")
+        assertEquals(rounded.headers.get("x-detection-stamp"), T0 + ".123456716")
+        assertEquals((await get("db/frame?stream=cam&t=0&detection=off")).status, 409)
+        const sample = await (await get("mcap/message?stream=det&t=0.19")).json()
+        const path = "mcap/frame?t=" + messageOffset(sample.time, T0 + 0.005) + "&stream="
+        const normal = await get(path + "cam")
+        const matched = await get(path + "cam&detection=det")
+        assertEquals(normal.headers.get("x-message-time"), String(T0 + 0.13))
+        assertEquals(matched.headers.get("x-message-time"), String(T0 + 0.005))
+        assertEquals(new Uint8Array(await matched.arrayBuffer()), png)
+        const rust = await get("mcap/frame?t=0.26&stream=cam&detection=det")
+        assertEquals(rust.status, 200)
+        assertEquals(rust.headers.get("x-capture-time"), T0 + ".123456789")
+        assertEquals(rust.headers.get("x-detection-stamp"), T0 + ".123456716")
+        assertEquals((await get("mcap/frame?t=0.26&stream=equal&detection=det")).status, 200)
+        assertEquals((await get("mcap/frame?t=0.26&stream=nearCam&detection=nearDet")).status, 409)
+        assertEquals((await get("mcap/frame?t=0.26&stream=badCam&detection=badDet")).status, 409)
+        for (const stream of ["duplicate", "wrong", "untagged"]) {
+            assertEquals((await get(path + stream + "&detection=det")).status, 409, stream)
+        }
+    } finally {
+        await closeAll()
+        await Deno.remove(dir, { recursive: true })
+    }
 })

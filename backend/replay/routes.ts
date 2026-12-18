@@ -2,18 +2,19 @@
 // and per-stream timeline the page draws, single frames / messages / the odometry path for the agent, remote control
 // of open players, and stream rename / delete / duplicate as in-place edits of the recording (edit_db.ts,
 // edit_mcap.ts). Every action the page has is one of these endpoints.
+import { Buffer } from "node:buffer"
 import { join } from "node:path"
 import { HttpError, publishEvent, type Route } from "../http.ts"
 import { NotFound, type Recording } from "../recordings/library.ts"
 import type { Services } from "../recordings/routes.ts"
 import { unwrapBlob } from "../recordings/messages.ts"
-import { ffmpeg } from "../recordings/thumbnails.ts"
+import { compressedSize, ffmpeg } from "../recordings/thumbnails.ts"
 import { inChild } from "../recordings/child_jobs.ts"
 import { STREAM_NAME } from "./edit_db.ts"
 import { editMcap } from "./edit_mcap.ts"
-import { bytesPerPixel, decodeImage, decodeObject, type ImageFrame } from "./payload.ts"
+import { bytesPerPixel, decodeImage, decodeObject, type ImageFrame, imageFromMessage } from "./payload.ts"
 import { acquire, closeNow, Session } from "./player.ts"
-import { atOrBefore, type Source } from "./source.ts"
+import { atOrBefore, type MessageTimes, type Source, type StreamIndex, type StreamMeta } from "./source.ts"
 import { Thumbs } from "./thumbs.ts"
 
 const ID = {
@@ -350,17 +351,29 @@ export function replayRoutes({ library }: Services): Route[] {
             method: "GET",
             path: "api/replay/{id}/frame",
             description:
-                "One camera frame as an image (jpeg, or png for raw pixels): the stream's message at or before time t " +
-                "(seconds since the start; default the first frame); without a stream, the main camera (color first)",
+                "Returns the camera frame at or before t seconds from the start. Defaults to the first frame and the main " +
+                "camera (color first). With detection, supply both the camera stream and t. Tagged MCAP comparison checks " +
+                "up to 12 camera records from capture to detection receipt (at most 250 ms). Comparison returns 409 if " +
+                "there is no unique capture match.",
             params: {
                 ...ID,
                 stream: { type: "string", description: "image stream (default: the main camera)" },
+                detection: {
+                    type: "string",
+                    description: "2D detection stream to compare. Requires explicit stream and t parameters.",
+                },
                 t: {
                     type: "number",
                     description: "seconds since the start (default 0)",
                 },
             },
-            handler: async ({ id, stream, t }) => {
+            handler: async ({ id, stream, t, detection }) => {
+                if (
+                    detection !== undefined &&
+                    (!stream || !detection || !String(t ?? "").trim() || !Number.isFinite(Number(t)))
+                ) {
+                    throw new HttpError(400, "comparison requires a camera, detection stream and time")
+                }
                 const recording = await find(String(id))
                 return await withSource(recording, async (source) => {
                     const images = source.streams.filter((s) => s.kind === "image" && s.count > 0)
@@ -380,8 +393,13 @@ export function replayRoutes({ library }: Services): Route[] {
                         throw new HttpError(404, `${meta.name} has no messages`)
                     }
                     const start = await recordingStart(source)
-                    const i = Math.max(0, atOrBefore(times, start + (Number(t) || 0)))
-                    const image = decodeImage(meta, await source.read(meta.name, i))
+                    const at = start + (Number(t) || 0)
+                    const match = detection === undefined
+                        ? undefined
+                        : await compareStill(source, meta, streamOf(source, String(detection)), at)
+                    if (detection !== undefined && !match) throw new HttpError(409, "no unique matching still")
+                    const i = match?.i ?? Math.max(0, atOrBefore(times, at))
+                    const image = match?.image ?? decodeImage(meta, await source.read(meta.name, i))
                     if (!image) {
                         throw new HttpError(500, "couldn't read that frame")
                     }
@@ -390,6 +408,7 @@ export function replayRoutes({ library }: Services): Route[] {
                         headers: {
                             "content-type": encoded.type,
                             "x-message-time": String(times[i]),
+                            ...match?.headers,
                         },
                     })
                 })
@@ -576,6 +595,117 @@ export function replayRoutes({ library }: Services): Route[] {
             },
         },
     ]
+}
+
+function capture(stamp: { sec: number; nsec?: number; nanosec?: number } | undefined) {
+    if (!stamp || typeof stamp !== "object" || ("nsec" in stamp && "nanosec" in stamp)) return
+    const { sec } = stamp
+    const ns = stamp.nsec ?? stamp.nanosec
+    if (
+        !Number.isInteger(sec) || sec <= 0 || sec > 0x7fffffff ||
+        ns === undefined || !Number.isInteger(ns) || ns < 0 || ns >= 1e9
+    ) return
+    return { sec, ns, time: sec + ns / 1e9, text: `${sec}.${String(ns).padStart(9, "0")}` }
+}
+
+function unique({ times, stride }: StreamIndex, i: number, count: number) {
+    return stride === 1 && times.length === count && i >= 0 && times[i] !== times[i - 1] && times[i] !== times[i + 1]
+}
+
+// Read a single detection and only decode the chosen still. The recorder tags channels whose publish time is capture time.
+async function compareStill(source: Source, camera: StreamMeta, det: StreamMeta, at: number) {
+    if (
+        !["vision_msgs.Detection2D", "vision_msgs.Detection2DArray"].includes(det.type) ||
+        [camera, det].some((s) =>
+            s.encoding === "json" || source.streams.some((other) => other !== s && other.name === s.name)
+        )
+    ) return
+    const detections = await source.index(det.name)
+    const d = atOrBefore(detections.times, at)
+    if (!unique(detections, d, det.count)) return
+    const receipt = detections.times[d]
+    const clock: MessageTimes = {}
+    const sample = await source.read(det.name, d, clock).catch(() => null)
+    const target = sample && capture(decodeObject(det, sample)?.header?.stamp)
+    if (!target) return
+
+    const { publishTime, logTime } = clock
+    // A tagged channel's log clock measures receipt. Never widen an untagged lookup.
+    if (
+        publishTime !== undefined &&
+        (logTime === undefined || logTime < publishTime || logTime - publishTime > 250_000_000n)
+    ) return
+
+    const frames = await source.index(camera.name)
+    const firstTime = publishTime === undefined ? receipt : Number(publishTime) / 1e9
+    const last = atOrBefore(frames.times, receipt)
+    let found
+    for (let i = last; i >= 0 && frames.times[i] >= firstTime; i--) {
+        // Reject a partial window, even if we already have a match.
+        if (last - i >= 12 || !unique(frames, i, camera.count)) return
+        const info: MessageTimes = {}
+        const raw = await source.read(camera.name, i, info).catch(() => null)
+        if (!raw) return // An unreadable or oversized chunk leaves uniqueness unknown.
+        if (info.publishTime !== publishTime) continue
+        if (found) return
+        if (logTime !== undefined) {
+            if (info.logTime === undefined || info.logTime < (publishTime ?? logTime) || info.logTime > logTime) return
+        }
+        found = { i, raw }
+    }
+    if (!found || source.damaged) return
+    const message = decodeObject(camera, found.raw)
+    const stamp = capture(message?.header?.stamp)
+    if (!stamp) return
+    const publishedNs = publishTime === undefined ? undefined : publishTime - BigInt(target.sec) * 1_000_000_000n
+    if (stamp.text !== target.text || (publishedNs !== undefined && publishedNs !== BigInt(target.ns))) {
+        // Image.ts passes through a double. Header(ts) truncates its fraction. Keep whole seconds exact.
+        const ns = (stamp.time - stamp.sec) * 1e9
+        if (
+            camera.type !== "sensor_msgs.Image" || stamp.sec !== target.sec || stamp.time !== target.time ||
+            target.ns === 0 || target.ns !== Math.trunc(ns)
+        ) return
+        // Rust Duration can round up even when the two headers are identical. Halfway values round to even.
+        const roundedNs = ns === target.ns + 0.5 && target.ns % 2 === 0 ? target.ns : Math.round(ns)
+        if (source.format === "db" ? stamp.time !== receipt : publishedNs !== BigInt(roundedNs)) return
+    }
+    const image = imageFromMessage(message)
+    if (!image || !canOverlay(camera, image, message)) return
+    return {
+        i: found.i,
+        image,
+        headers: {
+            "x-capture-time": stamp.text,
+            "x-detection-stamp": target.text,
+            "x-detection-time": String(receipt),
+        },
+    }
+}
+
+// The browser may rotate a still with EXIF or play an animated PNG. Raw rows must match encodeImage's tight packing.
+function canOverlay(
+    meta: StreamMeta,
+    image: ImageFrame,
+    message: { data_length?: number; step?: number; format?: string },
+) {
+    const { encoding, data, width, height } = image
+    if (meta.type !== "sensor_msgs.Image" && meta.type !== "sensor_msgs.CompressedImage") return false
+    if (image.kind === "depth" || /depth|16uc1|32fc1|mono16/i.test(message.format ?? "")) return false
+    if (message.data_length !== undefined && message.data_length !== data.length) return false
+    const bpp = bytesPerPixel(encoding)
+    if (bpp) return message.step === width * bpp && data.length === width * height * bpp
+    const bytes = Buffer.from(data.buffer, data.byteOffset, data.byteLength)
+    if (bytes.length < 24) return false
+    if (
+        encoding === "jpeg" && bytes[0] === 0xff && bytes[1] === 0xd8 && !bytes.includes("Exif\0\0") ||
+        encoding === "png" && bytes[0] === 0x89 && bytes[1] === 0x50 && !bytes.includes("eXIf") &&
+            !bytes.includes("acTL")
+    ) {
+        const size = compressedSize(data)
+        return size.width > 0 && size.height > 0 &&
+            (meta.type === "sensor_msgs.CompressedImage" || width === size.width && height === size.height)
+    }
+    return false
 }
 
 async function recordingStart(source: Source): Promise<number> {

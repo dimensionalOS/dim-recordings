@@ -123,7 +123,10 @@ export function decodeImage(
     meta: StreamMeta,
     raw: Uint8Array,
 ): ImageFrame | null {
-    const message = decodeObject(meta, raw)
+    return imageFromMessage(decodeObject(meta, raw))
+}
+
+export function imageFromMessage(message: Any): ImageFrame | null {
     if (!message?.data) {
         return null
     }

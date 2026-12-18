@@ -1,5 +1,7 @@
 import { Alert, Button, Modal, Spinner, Text } from "dimos-react"
-import type { StreamMessage } from "./api.ts"
+import type { Overview, StreamMessage } from "./api.ts"
+import { detectionBoxes } from "./detections.ts"
+import { DetectionComparison } from "./detection_comparison.tsx"
 import { messageText } from "./message.ts"
 import type { ReplaySource, StreamInfo } from "./source.ts"
 
@@ -40,13 +42,15 @@ function MessageBody({ message }: { message: unknown }) {
     )
 }
 
-export function MessageDialog({ inspection, source, onClose }: {
+export function MessageDialog({ inspection, overview, source, onClose }: {
     inspection: MessageInspection
+    overview: Overview
     source: ReplaySource
     onClose: () => void
 }) {
     const { stream, time, offset, result } = inspection
     let content
+    let comparison
     let jump
     let timing
     if (result === undefined) {
@@ -85,12 +89,25 @@ export function MessageDialog({ inspection, source, onClose }: {
             )
         }
         content = <MessageBody message={result.message} />
+        const detections = detectionBoxes(stream.type, result.message)
+        if (detections) {
+            const key = JSON.stringify([overview.id, stream.name, result.time, detections.stamp])
+            const sample = { stream: stream.name, time: result.time, ...detections }
+            comparison = <DetectionComparison key={key} overview={overview} {...sample} />
+            content = (
+                <details>
+                    <summary>Decoded fields</summary>
+                    {content}
+                </details>
+            )
+        }
     }
 
     return (
         <Modal
             open
             title="Inspect message"
+            size={comparison ? "lg" : "md"}
             className="rp-message"
             data-testid="message-inspect-modal"
             onClose={onClose}
@@ -103,6 +120,7 @@ export function MessageDialog({ inspection, source, onClose }: {
                 Playhead {offset.toFixed(3)} s{timing}
             </Text>
             <Text small muted>The index may skip samples in large recordings.</Text>
+            {comparison}
             {content}
         </Modal>
     )

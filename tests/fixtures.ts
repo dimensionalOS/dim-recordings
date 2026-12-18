@@ -132,6 +132,7 @@ export type ChannelSpec = {
     encoding: "cdr" | "lcm"
     schema?: string
     schemaText?: string
+    publishTimes?: bigint[]
     times: number[]
     data?: (i: number) => Uint8Array
 }
@@ -149,7 +150,7 @@ export async function writeMcap(path: string, channels: ChannelSpec[]) {
         },
     })
     await mcap.start({ profile: "", library: "test" })
-    const messages: { channelId: number; time: number; data: Uint8Array }[] = []
+    const messages: { channelId: number; time: number; publish?: bigint; data: Uint8Array }[] = []
     for (const spec of channels) {
         const schemaId = spec.schema
             ? await mcap.registerSchema({
@@ -158,17 +159,19 @@ export async function writeMcap(path: string, channels: ChannelSpec[]) {
                 data: new TextEncoder().encode(spec.schemaText ?? "uint8 x"),
             })
             : 0
+        const metadata = new Map<string, string>()
+        if (!spec.schema) metadata.set("type", spec.topic.includes("image") ? "sensor_msgs.Image" : "x.Y")
+        if (spec.publishTimes) metadata.set("dimos.observation_time", "publish_time")
         const channelId = await mcap.registerChannel({
             topic: spec.topic,
             messageEncoding: spec.encoding,
             schemaId,
-            metadata: new Map(
-                spec.schema ? [] : [["type", spec.topic.includes("image") ? "sensor_msgs.Image" : "x.Y"]],
-            ),
+            metadata,
         })
-        spec.times.forEach((time, i) =>
-            messages.push({ channelId, time, data: spec.data ? spec.data(i) : new Uint8Array([0]) })
-        )
+        spec.times.forEach((time, i) => {
+            const data = spec.data?.(i) ?? new Uint8Array([0])
+            messages.push({ channelId, time, data, publish: spec.publishTimes?.[i] })
+        })
     }
     messages.sort((a, b) => a.time - b.time)
     let sequence = 0
@@ -178,7 +181,7 @@ export async function writeMcap(path: string, channels: ChannelSpec[]) {
             channelId: message.channelId,
             sequence: sequence++,
             logTime: t,
-            publishTime: t,
+            publishTime: message.publish ?? t,
             data: message.data,
         })
     }

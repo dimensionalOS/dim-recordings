@@ -688,6 +688,8 @@ Deno.test("api: stream edits over HTTP refuse a symlinked recording and edit a r
         "api/replay/run.db/message?stream=pose&t=2.05",
     )
     assertEquals(message.body.message.pose.position.x, 20)
+    assertEquals(message.body.offset, 2)
+    assertEquals(message.body.link, `/#/replay-at/${T0 + 2}/run.db`)
     const route = await call(
         "GET",
         "api/replay/run.db/path?stream=pose&maxPoints=10",
@@ -695,6 +697,95 @@ Deno.test("api: stream edits over HTTP refuse a symlinked recording and edit a r
     assertEquals(route.body.frame, "world")
     assertEquals(route.body.points.length, 10)
     await closeAll()
+})
+
+Deno.test("api: message link uses actual frame time, app mount/fallback, omits on null or invalid inputs, mutates nothing", async () => {
+    const [dir, dataDir, extra] = await Promise.all([tempDir(), tempDir(), tempDir()])
+    const id = "sub/run #1?a=b&c=100%+ok.db"
+    const encoded = encodeURIComponent(id)
+    await Deno.mkdir(join(dir, "sub"), { recursive: true })
+    const dbPath = join(dir, id)
+    const poseType = "dimos.msgs.geometry_msgs.PoseStamped.PoseStamped"
+    writeDb(dbPath, [
+        { name: "odom", payload: poseType, times: range(T0, 4, 0.5), blob: (i) => pose(i) },
+        { name: "corrupt", payload: poseType, times: [T0], blob: () => new Uint8Array([0xff, 0x00, 0x01]) },
+    ])
+    await sampleMcap(dir)
+    await Deno.copyFile(dbPath, join(extra, "far #2.db"))
+    const bytesBefore = await Deno.readFile(dbPath)
+    const mtimeBefore = (await Deno.stat(dbPath)).mtime?.getTime()
+
+    const copy = "/apps/dim-recordings-copy/"
+    const desktop = {
+        recordingsDir: dir,
+        dataDir,
+        desktopUrl: "http://127.0.0.1:5555",
+        appName: "dim-recordings",
+        appPath: copy,
+    }
+    const services = makeServices(desktop)
+    const routes = buildRoutes(services)
+    const get = async (url: string) => {
+        const res = await handle(new Request(`http://app/${url}`), routes, INFO)
+        return { status: res!.status, body: await res!.json() }
+    }
+    const msg = (q: string) => get(`api/replay/${encoded}/message?${q}`)
+    try {
+        // Installed app copy + reserved nested id: in-between offset snaps at-or-before (0.87 -> actual 0.50)
+        const mid = await msg("stream=odom&t=0.87")
+        assertEquals([mid.status, mid.body.time, mid.body.offset], [200, T0 + 0.5, 0.5])
+        assertEquals(mid.body.link, `${copy}#/replay-at/${T0 + 0.5}/${encoded}`)
+        assertEquals(new URL(mid.body.link, "http://example.invalid").hash, `#/replay-at/${T0 + 0.5}/${encoded}`)
+        assertEquals(
+            (await get("api/replay/run.mcap/message?stream=odom&t=2.05")).body.link,
+            `${copy}#/replay-at/${T0 + 2}/run.mcap`,
+        )
+
+        // Extra folder recording preserves its .extra/<hash>/ id in the link
+        const list = await get(`api/recordings?extraDirs=${encodeURIComponent(JSON.stringify([extra]))}`)
+        const far = list.body.sections.flatMap((s: { recordings: { id: string; root?: string }[] }) => s.recordings)
+            .find((r: { root?: string }) => r.root === extra)
+        assert(far?.id.startsWith(".extra/"))
+        const farId = encodeURIComponent(far.id)
+        assertEquals(
+            (await get(`api/replay/${farId}/message?stream=odom&t=0.6`)).body.link,
+            `${copy}#/replay-at/${T0 + 0.5}/${farId}`,
+        )
+
+        // Null message (before start / undecodable) omits link; invalid t -> 400; missing recording -> 404
+        for (const q of ["stream=odom&t=-1", "stream=corrupt&t=0"]) {
+            const res = await msg(q)
+            assertEquals([res.status, res.body.message, "link" in res.body], [200, null, false])
+        }
+        for (const badT of ["abc", "Infinity", "%20"]) {
+            const bad = await msg(`stream=odom&t=${badT}`)
+            assertEquals([bad.status, "link" in bad.body], [400, false])
+        }
+        assertEquals((await get("api/replay/missing.db/message?stream=odom&t=0")).status, 404)
+
+        // Legacy appName fallback without appPath; unsafe or non-Desktop mount omits link
+        const fallback = { ...desktop, appPath: undefined, appName: "dim.rec_2-copy" }
+        services.library.config = fallback
+        assertEquals(
+            (await msg("stream=odom&t=0.6")).body.link,
+            `/apps/dim.rec_2-copy/#/replay-at/${T0 + 0.5}/${encoded}`,
+        )
+        for (const appPath of ["//evil.example/apps/x/", "/other/x/"]) {
+            const badMount = { ...desktop, appPath }
+            services.library.config = badMount
+            const res = await msg("stream=odom&t=0.6")
+            assertEquals([res.status, "link" in res.body], [200, false])
+        }
+
+        // Zero file or directory mutation
+        assertEquals(await Deno.readFile(dbPath), bytesBefore)
+        assertEquals((await Deno.stat(dbPath)).mtime?.getTime(), mtimeBefore)
+        assertEquals([...Deno.readDirSync(join(dir, "sub"))].map((e) => e.name), ["run #1?a=b&c=100%+ok.db"])
+    } finally {
+        await services.library.idle()
+        await closeAll()
+        for (const d of [dir, dataDir, extra]) await Deno.remove(d, { recursive: true })
+    }
 })
 
 Deno.test("player: a file replaced at the same path is opened afresh, not served from the old one", async () => {

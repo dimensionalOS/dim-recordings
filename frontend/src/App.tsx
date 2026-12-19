@@ -1,5 +1,6 @@
 // Hash routes: `#/` the library, `#/transfer` the library with the transfer dialog open (Desktop's "Transfer
 // recordings" notification opens this), `#/replay/<id>` the Replayer, `#/replay-at/<t>/<id>` paused at recording time t.
+import { replayHash } from "./replay/link.ts"
 import { lazy, Suspense, useEffect, useState } from "react"
 import { Button, EmptyState, ErrorBoundary } from "dimos-react"
 import { Library } from "./views/Library.tsx"
@@ -15,10 +16,7 @@ export type Route = { view: "library"; transfer?: boolean } | {
     at?: number
 }
 
-export function replayHash(id: string, at?: number) {
-    const route = at === undefined ? "replay" : `replay-at/${at}`
-    return `#/${route}/${encodeURIComponent(id)}`
-}
+export { replayHash }
 
 export function parseRoute(hash: string): Route {
     if (/^#\/replay-at(?:[/#?]|$)/.test(hash)) {

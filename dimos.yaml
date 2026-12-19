@@ -16,6 +16,9 @@ uses:
             # when Desktop doesn't set one, and a launch that can't resolve one says so in this app's log
             DIMOS_APP.socket: the unix socket this server binds
             DIMOS_APP.name: names this install in its own links and notifications
+            DIMOS_APP.path:
+                required: false
+                description: where Desktop proxies this install (/apps/<name>/), for relative replay links
             DIMOS_APP.dataDir: its own folder, for the thumbnail cache and settings
             DIMOS_APP.desktopUrl: Desktop's loopback origin, which the gateway is asked through
             DIMOS_APP.dimosDir: the dimos checkout a cloud preview renders with
@@ -597,8 +600,9 @@ provides:
         /api/replay/{id}/message:
             get:
                 description: >-
-                    One stream's message at or before time t (seconds since the start), decoded to JSON (long arrays shortened):
-                    what the player shows for that stream at that moment
+                    One stream's message at or before time t (seconds since the start), decoded to JSON (long arrays shortened),
+                    with an optional `link` (relative Replayer URL `<appPath>#/replay-at/<time>/<id>` at the returned message's
+                    time) for decodable messages: what the player shows for that stream at that moment
                 parameters:
                     - name: id
                       in: path

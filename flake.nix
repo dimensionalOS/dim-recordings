@@ -108,7 +108,7 @@
                     }.${pkgs.stdenv.hostPlatform.system};
                 in pkgs.stdenvNoCC.mkDerivation {
                     name = "dim-recordings-backend";
-                    src = files [ ./deno.json ./deno.lock ./backend ];
+                    src = files [ ./deno.json ./deno.lock ./backend ./frontend/src/replay/link.ts ];
                     nativeBuildInputs = [ deno ];
                     buildPhase = ''
                         ${denoEnv}

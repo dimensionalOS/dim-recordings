@@ -3,6 +3,8 @@
 // of open players, and stream rename / delete / duplicate as in-place edits of the recording (edit_db.ts,
 // edit_mcap.ts). Every action the page has is one of these endpoints.
 import { join } from "node:path"
+import { replayHash } from "../../frontend/src/replay/link.ts"
+import { appPathOf } from "../config.ts"
 import { HttpError, publishEvent, type Route } from "../http.ts"
 import { NotFound, type Recording } from "../recordings/library.ts"
 import type { Services } from "../recordings/routes.ts"
@@ -400,7 +402,8 @@ export function replayRoutes({ library }: Services): Route[] {
             path: "api/replay/{id}/message",
             description:
                 "One stream's message at or before time t (seconds since the start), decoded to JSON (long arrays " +
-                "shortened): what the player shows for that stream at that moment",
+                "shortened), with an optional `link` (relative Replayer URL `<appPath>#/replay-at/<time>/<id>` at " +
+                "the returned message's time) for decodable messages: what the player shows for that stream at that moment",
             params: {
                 ...ID,
                 stream: STREAM,
@@ -410,12 +413,16 @@ export function replayRoutes({ library }: Services): Route[] {
                 },
             },
             handler: async ({ id, stream, t }) => {
+                const requested = t === undefined || t === "" ? 0 : Number(String(t).trim() || "NaN")
+                if (!Number.isFinite(requested)) {
+                    throw new HttpError(400, "t must be a finite number")
+                }
                 const recording = await find(String(id))
                 return await withSource(recording, async (source) => {
                     const meta = streamOf(source, String(stream))
                     const { times } = await source.index(meta.name)
                     const start = await recordingStart(source)
-                    const i = atOrBefore(times, start + (Number(t) || 0))
+                    const i = atOrBefore(times, start + requested)
                     if (i < 0) {
                         return {
                             stream: meta.name,
@@ -424,13 +431,19 @@ export function replayRoutes({ library }: Services): Route[] {
                             note: "no message yet at that time",
                         }
                     }
+                    const time = times[i]
                     const message = decodeObject(meta, await source.read(meta.name, i))
+                    const appPath = appPathOf(library.config)
+                    const link = message != null && Number.isFinite(time) && appPath
+                        ? `${appPath}${replayHash(recording.id, time)}`
+                        : undefined
                     return {
                         stream: meta.name,
                         type: meta.type,
                         index: i,
-                        time: times[i],
-                        offset: times[i] - start,
+                        time,
+                        offset: time - start,
+                        ...(link ? { link } : {}),
                         message: shorten(message),
                     }
                 })

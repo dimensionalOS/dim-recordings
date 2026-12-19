@@ -22,6 +22,17 @@ export type Config = {
     desktopUrl: string
     /** this app's name in Desktop (its {pkg} in /gateways/desktop/ui/apps/{pkg}/open) */
     appName: string
+    /** where Desktop proxies this install (`/apps/<name>/`), from `DIMOS_APP.path`; absent standalone */
+    appPath?: string
+}
+
+// Desktop's mount contract (`dimos-desktop/src/{apps/backends.rs,manifest.rs}` `valid_name`), or `/` standalone.
+const APP_PATH = /^\/(?:apps\/[A-Za-z0-9][A-Za-z0-9._-]*\/)?$/
+
+/** Validated root-relative mount path (`/apps/<name>/` in Desktop, `/` standalone), or null when unsupported. */
+export function appPathOf(config: Pick<Config, "appPath" | "desktopUrl" | "appName">): string | null {
+    const path = config.appPath ?? (config.desktopUrl ? `/apps/${config.appName}/` : "/")
+    return APP_PATH.test(path) ? path : null
 }
 
 /** The folder dimos records into, asked of the dimos gateway (`GET history/recordings` → `{path}`): one resolver on
@@ -59,5 +70,6 @@ export async function loadConfig(): Promise<Config> {
         dataDir: flag("data-dir") ?? dimosApp.dataDir ?? join(dataHome, "dim-recordings"),
         desktopUrl,
         appName: dimosApp.name ?? "dim-recordings",
+        appPath: dimosApp.path ?? undefined,
     }
 }

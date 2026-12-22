@@ -13,6 +13,7 @@
 // All in one transaction. sqlite-vec is loaded from DIM_RECORDINGS_SQLITE_VEC (the nix build sets it to nixpkgs'
 // sqlite-vec); without it a stream with an embedding index can't be edited (and says so).
 import { DatabaseSync } from "node:sqlite"
+import { quoteName as q } from "../recordings/sqlite.ts"
 
 export type DbEdit =
     | { op: "rename"; stream: string; to: string }
@@ -24,8 +25,6 @@ const FAMILY = ["", "_blob", "_rtree", "_vec"]
 const SHADOWS = ["_rtree_node", "_rtree_parent", "_rtree_rowid"]
 
 export const STREAM_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/
-
-const q = (name: string) => `"${name.replaceAll('"', '""')}"`
 
 /** the sqlite-vec extension's path, when this machine has one (the nix build sets it) */
 export function sqliteVecPath(): string | null {
@@ -83,7 +82,8 @@ function renamedDeclaration(sql: string, to: string): string {
 
 /** Copies table `from` into a new table `to` (same declaration; a vec0 table is filled by its columns). */
 function copyTable(db: DatabaseSync, sql: string, from: string, to: string): number {
-    db.exec(renamedDeclaration(sql, to))
+    // prepare runs only the first statement: the declaration is the file's own text, and exec would run anything after it
+    db.prepare(renamedDeclaration(sql, to)).run()
     if (/\bUSING\s+vec0\b/i.test(sql)) {
         const columns = ["rowid", ...vecColumns(sql)].map(q).join(", ")
         return Number(db.prepare(`INSERT INTO ${q(to)} (${columns}) SELECT ${columns} FROM ${q(from)}`).run().changes)

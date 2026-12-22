@@ -227,7 +227,7 @@ class DbSource implements Source {
     async read(stream: string, i: number): Promise<Uint8Array> {
         const { ids } = await this.index(stream)
         const row = this.#db.prepare(
-            `SELECT data FROM "${quote(stream)}_blob" WHERE id = ?`,
+            `SELECT data FROM ${quoteName(`${stream}_blob`)} WHERE id = ?`,
         ).get(ids[i]) as
             | { data: Uint8Array }
             | undefined
@@ -244,10 +244,6 @@ class DbSource implements Source {
             this.#db.close()
         }
     }
-}
-
-function quote(name: string) {
-    return name.replaceAll('"', '""')
 }
 
 // ── .mcap: per-channel indexes from the MessageIndex records after each chunk ──

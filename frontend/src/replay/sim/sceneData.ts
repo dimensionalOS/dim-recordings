@@ -198,7 +198,7 @@ export function buildScene(data: SceneData): BuiltScene {
                 opacity: alpha,
             })
             if (material.map) {
-                material.color.set(0xffffff)
+                material.color.set(0xffffff) // theme-ok: neutral tint so the recorded texture shows as recorded
             }
             const mesh = new THREE.Mesh(geometry, material)
             mesh.name = geom.name

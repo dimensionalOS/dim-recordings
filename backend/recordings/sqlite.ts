@@ -23,7 +23,11 @@ export async function openDb(path: string): Promise<DatabaseSync> {
     return new DatabaseSync(uri, { readOnly: true })
 }
 
+/** `name` as an SQL identifier: double-quoted with any `"` inside doubled, so a table name from a file can't end the quote; a NUL can't be quoted, so it throws. */
 export function quoteName(name: string) {
+    if (name.includes("\0")) {
+        throw new Error(`table name ${JSON.stringify(name)} contains a NUL byte`)
+    }
     return `"${name.replaceAll('"', '""')}"`
 }
 

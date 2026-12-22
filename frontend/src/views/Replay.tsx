@@ -18,6 +18,7 @@ import {
 } from "dimos-react"
 import {
     FrameHighlight,
+    layerTypeFor,
     RobotModel,
     Scene3D,
     SceneControls,
@@ -43,6 +44,7 @@ import { DEFAULT_SETTINGS, type ReplaySettings, type RobotChoice } from "../repl
 import { useRecordingRobot } from "../replay/use_robot_kind.ts"
 import { useRecordingUrdf } from "../replay/use_urdf.ts"
 import { UrdfRobot } from "../replay/urdf_robot.tsx"
+import { descriptionStream } from "../replay/urdf_streams.ts"
 import { DEFAULT_SIM, defaultSim, type SimSettings, SimWorld, useRecordingScene } from "../replay/sim_world.tsx"
 
 export function Replay({ id }: { id: string }) {
@@ -234,7 +236,6 @@ function ReplayView({ overview, source, onReload }: {
             onReload({ t, speed, loop })
         },
     })
-    const mainCamera = cameras.main !== null && cameras.panels.some((panel) => panel.id === cameras.main)
     const robotFrame = settings.followFrame || "base_link"
     // the robot model: the recording's URDF with its recorded meshes (the Controller's model), else a stand-in for what
     // the recording says it is (never a dog by default), unless picked in Settings for this recording
@@ -248,6 +249,15 @@ function ReplayView({ overview, source, onReload }: {
     const [savedSim, setSim] = usePersistentState<SimSettings>("replay.sim", DEFAULT_SIM)
     const sim = { ...defaultSim(), ...savedSim }
     const robotKind = drawUrdf ? null : robotChoice === "auto" ? recordingRobot?.kind ?? null : robotChoice
+    // the 3D view shows only when it has something to draw: a stream a 3D layer draws (a camera's picture goes into 3D
+    // only where TF places it, and TF counts by itself), the recording's URDF, or a sim world
+    const has3d =
+        overview.streams.some((stream) =>
+            stream.count > 0 && (layerTypeFor(stream.type)?.id ?? "camera3d") !== "camera3d"
+        ) || !!descriptionStream(overview.streams) || !!simScene
+    // without it a camera fills the stage: the first, unless another was picked
+    const stageCameras = has3d || cameras.main !== null ? cameras : { ...cameras, main: cameras.panels[0]?.id ?? null }
+    const mainCamera = stageCameras.main !== null && cameras.panels.some((panel) => panel.id === stageCameras.main)
 
     return (
         <div className={`rp-page ${mobile ? "rp-mobile" : ""}`} data-testid="replayer">
@@ -262,7 +272,12 @@ function ReplayView({ overview, source, onReload }: {
                         <Text mono className="rp-title" title={overview.name}>{overview.name}</Text>
                     </>
                 }
-                right={<SideTabs value={tab} onChange={(next: SideTab) => setTab(tab === next ? null : next)} />}
+                right={has3d && (
+                    <SideTabs
+                        value={tab}
+                        onChange={(next: SideTab) => setTab(tab === next ? null : next)}
+                    />
+                )}
             >
                 <Text muted small mono className="rp-detail">
                     {bytes(overview.size)} · {clock(overview.end - overview.start)} · {overview.streams.length} streams
@@ -285,69 +300,77 @@ function ReplayView({ overview, source, onReload }: {
                         data-testid="replay-damaged"
                     />
                 )}
-                <Scene3D
-                    className="rp-scene"
-                    // the CAD view cube, top right (a face: look from there), as in the Controller
-                    viewCube
-                    tf={tf}
-                    fixedFrame={settings.fixedFrame || undefined}
-                    followFrame={robotFrame}
-                    robotFrame={robotFrame}
-                    follow={settings.follow}
-                    followTurns={settings.followTurns !== false}
-                    onFollowChange={(follow: boolean) => setSettings((old) => ({ ...old, follow }))}
-                    onViewer={(viewer: { fixedFrame: string; onFrame: (fn: () => void) => () => void }) => {
-                        viewer.onFrame(() =>
-                            setActiveFixedFrame((old) => (old === viewer.fixedFrame ? old : viewer.fixedFrame))
-                        )
-                    }}
-                >
-                    <TfFeed />
-                    <TopicLayers manager={layers} />
-                    {settings.robotModel && robotKind && robotKind !== "urdf" && (
-                        <RobotModel key={robotKind} kind={robotKind} frame={robotFrame} />
-                    )}
-                    {simScene && settings.simWorld && <SimWorld scene={simScene} settings={sim} />}
-                    {settings.robotModel && drawUrdf && (
-                        <UrdfRobot urdf={urdf} display={settings.urdfDisplay} opacity={settings.urdfOpacity} />
-                    )}
-                    <FrameHighlight frame={hovered} />
-                    <TfFootnote issues={issues} onOpen={() => setTab("tf")} />
-                    <SceneControls className="rp-scene-controls">
-                        {mainCamera && (
-                            <IconButton
-                                icon="expand"
-                                label="Make the 3D view fullscreen"
-                                onClick={() => setCameras((old) => ({ ...old, main: null }))}
+                {has3d && (
+                    <Scene3D
+                        className="rp-scene"
+                        // the CAD view cube, top right (a face: look from there), as in the Controller; not in the corner view
+                        viewCube={!mainCamera}
+                        tf={tf}
+                        fixedFrame={settings.fixedFrame || undefined}
+                        followFrame={robotFrame}
+                        robotFrame={robotFrame}
+                        follow={settings.follow}
+                        followTurns={settings.followTurns !== false}
+                        onFollowChange={(follow: boolean) => setSettings((old) => ({ ...old, follow }))}
+                        onViewer={(viewer: { fixedFrame: string; onFrame: (fn: () => void) => () => void }) => {
+                            viewer.onFrame(() =>
+                                setActiveFixedFrame((old) => (old === viewer.fixedFrame ? old : viewer.fixedFrame))
+                            )
+                        }}
+                    >
+                        <TfFeed />
+                        <TopicLayers manager={layers} />
+                        {settings.robotModel && robotKind && robotKind !== "urdf" && (
+                            <RobotModel key={robotKind} kind={robotKind} frame={robotFrame} />
+                        )}
+                        {simScene && settings.simWorld && <SimWorld scene={simScene} settings={sim} />}
+                        {settings.robotModel && drawUrdf && (
+                            <UrdfRobot urdf={urdf} display={settings.urdfDisplay} opacity={settings.urdfOpacity} />
+                        )}
+                        <FrameHighlight frame={hovered} />
+                        <TfFootnote issues={issues} onOpen={() => setTab("tf")} />
+                        <SceneControls className="rp-scene-controls">
+                            {mainCamera && (
+                                <IconButton
+                                    icon="expand"
+                                    label="Make the 3D view fullscreen"
+                                    onClick={() => setCameras((old) => ({ ...old, main: null }))}
+                                />
+                            )}
+                        </SceneControls>
+                        {settings.showStats && <SceneStats className="rp-stats" detailed rttMs={source.rttMs} />}
+                        {tab && (
+                            <SidePanel
+                                tab={tab}
+                                onClose={() => setTab(null)}
+                                layers={layers}
+                                tf={tf}
+                                issues={issues}
+                                activeFixedFrame={activeFixedFrame}
+                                hovered={hovered}
+                                onHover={setHovered}
+                                settings={settings}
+                                onSettings={(patch) => setSettings((old) => ({ ...old, ...patch }))}
+                                robotChoice={robotChoice}
+                                onRobotChoice={setRobotChoice}
+                                recordingRobot={recordingRobot}
+                                urdf={urdf}
+                                drawUrdf={drawUrdf}
+                                simScene={simScene}
+                                simProblem={simProblem}
+                                sim={sim}
+                                onSim={(patch) => setSim((old) => ({ ...defaultSim(), ...old, ...patch }))}
                             />
                         )}
-                    </SceneControls>
-                    {settings.showStats && <SceneStats className="rp-stats" detailed rttMs={source.rttMs} />}
-                    {tab && (
-                        <SidePanel
-                            tab={tab}
-                            onClose={() => setTab(null)}
-                            layers={layers}
-                            tf={tf}
-                            issues={issues}
-                            activeFixedFrame={activeFixedFrame}
-                            hovered={hovered}
-                            onHover={setHovered}
-                            settings={settings}
-                            onSettings={(patch) => setSettings((old) => ({ ...old, ...patch }))}
-                            robotChoice={robotChoice}
-                            onRobotChoice={setRobotChoice}
-                            recordingRobot={recordingRobot}
-                            urdf={urdf}
-                            drawUrdf={drawUrdf}
-                            simScene={simScene}
-                            simProblem={simProblem}
-                            sim={sim}
-                            onSim={(patch) => setSim((old) => ({ ...defaultSim(), ...old, ...patch }))}
-                        />
-                    )}
-                </Scene3D>
-                <CameraPanels topics={source.topics} state={cameras} onState={setCameras} mobile={mobile} />
+                    </Scene3D>
+                )}
+                <CameraPanels
+                    topics={source.topics}
+                    state={stageCameras}
+                    onState={setCameras}
+                    mobile={mobile}
+                    has3d={has3d}
+                />
                 {head.scrubbing
                     ? <Badge className="rp-scrub-hint" tone="info">scrubbing · thumbnails until you let go</Badge>
                     : waiting && (

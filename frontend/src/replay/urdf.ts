@@ -73,6 +73,9 @@ export class UrdfModel {
                 cylinder.rotateX(Math.PI / 2)
                 return cylinder
             }
+            // plane, capsule and cone (dimos-react v0.4.0 reads them) aren't drawn here yet
+            default:
+                return null
         }
     }
 
@@ -87,10 +90,10 @@ export class UrdfModel {
             }
             this.#pending.splice(index, 1)
             const color = kind === "collision"
-                ? "#ff8a3d"
+                ? "#ff8a3d" // theme-ok: URDF collision geometry keeps its fixed orange, no theme variable has it and every skin shows it the same today
                 : item.color
                 ? new THREE.Color(item.color[0], item.color[1], item.color[2])
-                : "#d9dde3"
+                : "#d9dde3" // theme-ok: a URDF link with no material keeps the fixed neutral gray, no theme variable has it and every skin shows it the same today
             const alpha = kind === "collision" ? Math.min(this.#opacity, 0.45) : this.#opacity * (item.color?.[3] ?? 1)
             const mesh = new THREE.Mesh(shape, this.#material(color, alpha))
             mesh.userData.kind = kind

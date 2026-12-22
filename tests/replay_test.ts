@@ -14,7 +14,7 @@ import { atOrBefore, openSource, type Source } from "../backend/replay/source.ts
 import { handle } from "../backend/http.ts"
 import { buildRoutes, INFO } from "../backend/routes.ts"
 import { makeServices } from "../backend/services.ts"
-import { range, tempDir, writeDb } from "./fixtures.ts"
+import { range, tempDir, writeDb, writeMcap } from "./fixtures.ts"
 import { quoteName } from "../backend/recordings/sqlite.ts"
 
 const T0 = 1_780_000_000
@@ -302,6 +302,7 @@ async function session(
         player,
         at,
         take,
+        takeEvents: () => texts.splice(0).filter((message) => message.op !== "done"),
         tfIndex: (stream: string) => tfIndexes.get(stream)!,
         close: () => (player.close(), opened.close()),
     }
@@ -344,6 +345,96 @@ Deno.test("player: scrub sends thumbnails, pause full frames, play every small m
         assertEquals(played, [43, 44, 45, 46, 47, 48, 49, 50])
     } finally {
         p.close()
+    }
+})
+
+// The JPEG comment identifies the sample, so the response bytes can be checked along with the timestamp.
+const jpegBytes = (tag: number) => new Uint8Array([0xff, 0xd8, 0xff, 0xfe, 0x00, 0x03, tag, 0xff, 0xd9])
+const cameraFrame = (tag: number) => lcmEncode("sensor_msgs.CompressedImage", { format: "jpeg", data: jpegBytes(tag) })
+const staggeredStreams = [
+    { name: "color_image", payload: "sensor_msgs.CompressedImage", times: range(T0, 11, 1), blob: cameraFrame },
+    {
+        name: "wrist_camera",
+        payload: "sensor_msgs.CompressedImage",
+        times: [T0 + 4, T0 + 6, T0 + 8],
+        blob: (index: number) => cameraFrame(100 + index),
+    },
+    { name: "odom", payload: "geometry_msgs.PoseStamped", times: range(T0, 21, 0.5), blob: pose },
+]
+
+Deno.test("player: seeking back clears only the late camera once and lets it play again", async () => {
+    const dir = await tempDir()
+    const path = join(dir, "staggered.db")
+    writeDb(path, staggeredStreams)
+    const playback = await session(path)
+    const takeTimes = () => playback.take().map(({ header }) => [header.s, header.t])
+    try {
+        playback.player.onText(JSON.stringify({ op: "sub", id: 1, stream: "color_image", as: "image" }))
+        playback.player.onText(JSON.stringify({ op: "sub", id: 2, stream: "wrist_camera", as: "image", maxHz: 30 }))
+        playback.player.onText(JSON.stringify({ op: "sub", id: 3, stream: "odom", as: "lcm" }))
+        const early = [[1, T0 + 1], [3, T0 + 1.5]]
+        await playback.at(T0 + 1.5, "pause")
+        assertEquals(takeTimes(), early)
+        assertEquals(playback.takeEvents(), [])
+        await playback.at(T0 + 8.5, "pause")
+        assertEquals(takeTimes(), [[1, T0 + 8], [2, T0 + 8], [3, T0 + 8.5]])
+        await playback.at(T0 + 1.5, "scrub")
+        assertEquals(takeTimes(), early)
+        assertEquals(playback.takeEvents(), [{ op: "clear", id: 2 }])
+
+        // Still before the wrist camera, then inside the player's two-second lead-in.
+        await playback.at(T0 + 1.5, "play")
+        assertEquals(playback.take().some(({ header }) => header.s === 2), false)
+        assertEquals(playback.takeEvents(), [])
+        await playback.at(T0 + 2.5, "play")
+        assertEquals(takeTimes(), [[1, T0 + 2], [2, T0 + 4], [3, T0 + 2], [3, T0 + 2.5]])
+    } finally {
+        playback.close()
+        await Deno.remove(dir, { recursive: true })
+    }
+})
+
+Deno.test("api: frame returns the sample at or before the requested time or the first when omitted", async () => {
+    const dir = await tempDir()
+    try {
+        writeDb(join(dir, "staggered.db"), staggeredStreams)
+        await writeMcap(
+            join(dir, "staggered.mcap"),
+            staggeredStreams.map(({ name, payload, times, blob }) => ({
+                topic: `/${name}`,
+                encoding: "lcm",
+                schema: payload,
+                times,
+                data: blob,
+            })),
+        )
+        const dataDir = join(dir, ".data")
+        const routes = buildRoutes(
+            makeServices({ recordingsDir: dir, dataDir, desktopUrl: "", appName: "dim-recordings" }),
+        )
+        for (const id of ["staggered.db", "staggered.mcap"]) {
+            const frame = async (query: string) =>
+                (await handle(new Request(`http://app/api/replay/${id}/frame?stream=${query}`), routes, INFO))!
+            for (const early of [0, 1.5, 3.99]) {
+                assertEquals((await frame(`wrist_camera&t=${early}`)).status, 404)
+            }
+            assertEquals((await frame("wrist_camera&t=abc")).status, 400)
+            const samples = [
+                ["color_image&t=1.5", 1, 1],
+                ["wrist_camera", 4, 100],
+                ["wrist_camera&t=4", 4, 100],
+                ["wrist_camera&t=7.5", 6, 101],
+            ] as const
+            for (const [query, time, tag] of samples) {
+                const response = await frame(query)
+                assertEquals(response.status, 200)
+                assertEquals(response.headers.get("x-message-time"), String(T0 + time))
+                assertEquals(new Uint8Array(await response.arrayBuffer()), jpegBytes(tag))
+            }
+        }
+    } finally {
+        await closeAll()
+        await Deno.remove(dir, { recursive: true })
     }
 })
 

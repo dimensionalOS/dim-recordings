@@ -365,7 +365,7 @@ function ReplayView({ overview, source, onReload }: {
                     </Scene3D>
                 )}
                 <CameraPanels
-                    topics={source.topics}
+                    source={source}
                     state={stageCameras}
                     onState={setCameras}
                     mobile={mobile}

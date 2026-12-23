@@ -74,9 +74,9 @@ provides:
             get:
                 description: >-
                     The recordings folder: each .db/.mcap recording (name, size, duration, when recorded, a stream summary,
-                    how many warnings, note, preview state, what can open it, the .rrd files made from it) and standalone
-                    .rrd files, sorted and in date sections (Today, Yesterday, This week, Last week, This month, then by month)
-                    when sorted by date
+                    how many warnings and which (kind, stream), note, preview state, what can open it, the .rrd files made
+                    from it) and standalone .rrd files, sorted and in date sections (Today, Yesterday, This week, Last week,
+                    This month, then by month) when sorted by date
                 x-dimos-role: context
                 parameters:
                     - name: sort

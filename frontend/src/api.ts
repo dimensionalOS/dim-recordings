@@ -176,6 +176,8 @@ export type Recording = {
     summary: string | null
     note: string
     messages: number | null
+    /** each kind of warning its summary has, with each stream it's about, once; absent until it's been read */
+    warningKinds?: Pick<Warning, "kind" | "stream">[]
     /** how many warnings its summary has; null until it's been read */
     warnings: number | null
     inspected: boolean

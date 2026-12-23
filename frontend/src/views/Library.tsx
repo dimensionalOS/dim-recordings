@@ -18,6 +18,7 @@ import {
     Modal,
     Progress,
     SearchInput,
+    Select,
     StatusDot,
     Text,
     toast,
@@ -43,6 +44,7 @@ import {
 } from "../api.ts"
 import { go } from "../App.tsx"
 import { usePersistentState } from "../typed.ts"
+import { hasWarning, warningCounts, type WarningFilter } from "../warning_filter.ts"
 import { inDesktopShell, openApp } from "../dim-app/source/desktop.js"
 import { Inspector, type InspectorActions, type MenuItem } from "./Inspector.tsx"
 import { TransferDialog } from "./Transfer.tsx"
@@ -73,7 +75,8 @@ export function Library({ transfer = false }: { transfer?: boolean }) {
     })
     const { sort, order } = sorting
     const [query, setQuery] = useState("")
-    const [onlyWarnings, setOnlyWarnings] = useState(false)
+    // null (All) shows everything; else only recordings with a warning, of the kind and in the stream picked, if any
+    const [warningFilter, setWarningFilter] = useState<WarningFilter | null>(null)
     const [jobs, setJobs] = useState<Record<string, Job>>({})
     const [deleting, setDeleting] = useState<Item[] | null>(null)
     const [selected, setSelected] = useState<string | null>(null)
@@ -145,15 +148,15 @@ export function Library({ transfer = false }: { transfer?: boolean }) {
 
     // the sections, filtered by the search (name, note, streams) and the warnings chip
     const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
-    const matches = (r: Recording) =>
-        (!onlyWarnings || (r.warnings ?? 0) > 0) &&
+    const matchesSearch = (r: Recording) =>
         words.every((word) => `${r.name} ${r.note} ${r.summary ?? ""}`.toLowerCase().includes(word))
+    const matches = (r: Recording) => (!warningFilter || hasWarning(r, warningFilter)) && matchesSearch(r)
     const sections = useMemo(
         () =>
             (data?.sections ?? [])
                 .map((s) => ({ ...s, recordings: s.recordings.filter(matches) }))
                 .filter((s) => s.recordings.length),
-        [data, query, onlyWarnings],
+        [data, query, warningFilter],
     )
     const everything = data?.sections.flatMap((s) => s.recordings) ?? []
     const shown = sections.flatMap((s) => s.recordings)
@@ -676,17 +679,17 @@ export function Library({ transfer = false }: { transfer?: boolean }) {
                     />
                     <div className="rec-row-flex">
                         <Chip
-                            selected={!onlyWarnings}
-                            onChange={() => setOnlyWarnings(false)}
+                            selected={!warningFilter}
+                            onChange={() => setWarningFilter(null)}
                         >
                             All
                         </Chip>
                         <Chip
-                            selected={onlyWarnings}
+                            selected={!!warningFilter}
                             tone="warn"
                             icon="warn"
                             title="only the recordings with warnings"
-                            onChange={() => setOnlyWarnings(!onlyWarnings)}
+                            onChange={() => setWarningFilter(warningFilter ? null : {})}
                         >
                             {flagged}
                         </Chip>
@@ -705,6 +708,26 @@ export function Library({ transfer = false }: { transfer?: boolean }) {
                             }
                         />
                     </div>
+                    {warningFilter && (
+                        <div className="rec-row-flex">
+                            {(["kind", "stream"] as const).map((key) => (
+                                <Select
+                                    key={key}
+                                    className="rec-grow"
+                                    size="sm"
+                                    aria-label={`Warning ${key}`}
+                                    data-testid={`warning-${key}`}
+                                    value={warningFilter[key] ?? ""}
+                                    options={[
+                                        ["", `Any ${key}`],
+                                        ...warningCounts(everything.filter(matchesSearch), key, warningFilter)
+                                            .map(([value, count]) => [value, `${value} · ${count}`]),
+                                    ]}
+                                    onChange={(value: string) => setWarningFilter({ ...warningFilter, [key]: value })}
+                                />
+                            ))}
+                        </div>
+                    )}
                 </header>
                 {error && (
                     <Alert tone="warn" data-testid="onboard-backend-down">

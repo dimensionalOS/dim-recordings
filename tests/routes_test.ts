@@ -94,3 +94,18 @@ Deno.test("api: openapi.json lists every route", async () => {
         operations.every((o: { summary?: string; description?: string }) => (o.summary ?? o.description)!.length > 10),
     )
 })
+
+Deno.test("api: a row says which kinds of warning it has and in which streams, once it's been read", async () => {
+    const { dir, call, services } = await app()
+    writeDb(join(dir, "gap.db"), [{
+        name: "odom",
+        payload: "dimos.msgs.nav_msgs.Odometry.Odometry",
+        times: [...range(1_780_000_000, 200, 0.1), ...range(1_780_000_028, 320, 0.1)],
+    }])
+    const kinds = async () =>
+        (await call("GET", "api/recordings?sort=name&order=asc")).body.sections[0].recordings
+            .map((r: { warningKinds?: unknown }) => r.warningKinds)
+    assertEquals(await kinds(), [undefined, undefined])
+    await services.library.idle()
+    assertEquals(await kinds(), [[], [{ kind: "gap", stream: "odom" }]])
+})

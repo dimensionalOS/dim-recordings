@@ -58,6 +58,7 @@ export type Warning = {
     stream?: string
     frame?: string
     at?: number
+    time?: number
 }
 
 export type OpenTarget = {

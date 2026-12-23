@@ -31,8 +31,10 @@ import {
     type Upload,
     type Warning,
 } from "../api.ts"
+import { replayHash } from "../App.tsx"
 import { type Overview, replayApi, type Timeline } from "../replay/api.ts"
 import { metres, Thumbnail } from "./Thumbnail.tsx"
+import { warningReplayTime } from "./warning_seek.ts"
 
 /** A dimos-react Menu item. */
 export type MenuItem =
@@ -603,7 +605,11 @@ function TfPane(
 }
 
 function WarningList(
-    { warnings, limit }: { warnings: Warning[]; limit?: number },
+    { warnings, limit, warningHref }: {
+        warnings: Warning[]
+        limit?: number
+        warningHref?: (warning: Warning) => string | null
+    },
 ) {
     if (!warnings.length) {
         return (
@@ -614,11 +620,31 @@ function WarningList(
     }
     return (
         <div className="rec-warnings" data-testid="warnings">
-            {warnings.slice(0, limit ?? warnings.length).map((w, i) => (
-                <Alert key={i} tone="warn" title={w.message} data-kind={w.kind}>
-                    <Text mono small>{w.detail}</Text>
-                </Alert>
-            ))}
+            {warnings.slice(0, limit ?? warnings.length).map((w, i) => {
+                const href = warningHref?.(w) ?? null
+                const label = href && typeof w.at === "number" ? offset(w.at) : null
+                return (
+                    <Alert
+                        key={i}
+                        tone="warn"
+                        title={w.message}
+                        data-kind={w.kind}
+                        actions={href && label && (
+                            <Button
+                                size="sm"
+                                icon="play"
+                                href={href}
+                                data-testid="warning-replay"
+                                aria-label={`Replay at ${label} — ${w.message}`}
+                            >
+                                Replay at {label}
+                            </Button>
+                        )}
+                    >
+                        <Text mono small>{w.detail}</Text>
+                    </Alert>
+                )
+            })}
         </div>
     )
 }
@@ -698,6 +724,11 @@ export function Inspector(
                 },
             )
         }, wait)
+    }
+
+    const warningHref = (warning: Warning) => {
+        const at = warningReplayTime(recording, inspection, overview, warning)
+        return at === null ? null : replayHash(recording.id, at)
     }
 
     const busy = upload?.state === "queued" || upload?.state === "uploading"
@@ -946,7 +977,7 @@ export function Inspector(
                     {!inspection ? <Text small muted>{error ?? "reading…"}</Text> : warnings.length
                         ? (
                             <>
-                                <WarningList warnings={warnings} limit={2} />
+                                <WarningList warnings={warnings} limit={2} warningHref={warningHref} />
                                 {warnings.length > 2 && (
                                     <Button
                                         size="sm"
@@ -1004,7 +1035,7 @@ export function Inspector(
                             warnings={warnings}
                         />
                     )
-                    : <WarningList warnings={warnings} />}
+                    : <WarningList warnings={warnings} warningHref={warningHref} />}
             </div>
         </section>
     )

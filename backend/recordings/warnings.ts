@@ -13,6 +13,8 @@ export type Warning = {
     frame?: string
     /** seconds after the recording's start, where it happens */
     at?: number
+    /** recording timestamp (seconds, recorder clock) where it happens */
+    time?: number
 }
 
 export type EdgeSpan = {
@@ -160,6 +162,7 @@ export function tfWarnings(
                 } — was it meant to be static?`,
                 frame: edge.child,
                 at: edge.first - (start ?? edge.first),
+                time: edge.first,
             })
             continue
         }
@@ -193,6 +196,7 @@ export function tfWarnings(
                 (group.length === 1 && group[0].hz > 0 ? ` · it ran at ${hz(group[0].hz)}` : ""),
             frame: group[0].child,
             at: last - start!,
+            time: last,
         })
     }
     for (const group of together(lates, (edge) => edge.first)) {
@@ -205,6 +209,7 @@ export function tfWarnings(
             detail: `${group.length === 1 ? "" : names(group) + " · "}first at ${offset(first - start!)}${sampled}`,
             frame: group[0].child,
             at: first - start!,
+            time: first,
         })
     }
     return out
@@ -284,10 +289,10 @@ export function streamWarnings(
     const deviations = sorted.map((value) => Math.abs(value - typical)).sort()
     const mad = median(deviations) * 1.4826
     const threshold = Math.max(1, 10 * typical, typical + 6 * mad)
-    const gaps: { at: number; length: number }[] = []
+    const gaps: { at: number; time: number; length: number }[] = []
     for (let i = 0; i < intervals.length; i++) {
         if (intervals[i] > threshold) {
-            gaps.push({ at: times[i] - start, length: intervals[i] })
+            gaps.push({ at: times[i] - start, time: times[i], length: intervals[i] })
         }
     }
     const silent = gaps.reduce((sum, g) => sum + g.length, 0)
@@ -308,6 +313,7 @@ export function streamWarnings(
                 `${gaps.length > shown.length ? ", …" : ""} · ${usual}`,
             stream: name,
             at: worst[0].at,
+            time: worst[0].time,
         })
     }
     // a sag the gaps don't explain: windows whose own median interval is over twice the stream's (not tf's: it's many
@@ -355,6 +361,7 @@ export function streamWarnings(
                 detail: `from ${offset(from - start)} · usually ${hz(1 / typical)}`,
                 stream: name,
                 at: from - start,
+                time: from,
             })
         }
     }
@@ -369,6 +376,7 @@ export function streamWarnings(
             detail: `first message at ${offset(first - start)} of ${offset(span).slice(1)}`,
             stream: name,
             at: first - start,
+            time: first,
         })
     }
     if ((usualEnd ?? end) - last > tolerance) {
@@ -378,6 +386,7 @@ export function streamWarnings(
             detail: `last message at ${offset(last - start)} of ${offset(span).slice(1)}`,
             stream: name,
             at: last - start,
+            time: last,
         })
     }
     return out

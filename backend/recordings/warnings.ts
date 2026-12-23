@@ -10,6 +10,8 @@ export type Warning = {
     /** the numbers behind it: "at +1:23, +2:05 · usually every 0.10 s" */
     detail: string
     stream?: string
+    /** every stream it's about, when it can be several (`stream` is the first) */
+    streams?: string[]
     frame?: string
     /** seconds after the recording's start, where it happens */
     at?: number
@@ -141,6 +143,7 @@ export function tfWarnings(
                 )
                     .join(", ") + " — tf never publishes them, so nothing can place those streams",
             stream: streams[0],
+            streams: [...unplaced.values()].flat(),
             frame,
         })
     }
@@ -381,4 +384,15 @@ export function streamWarnings(
         })
     }
     return out
+}
+
+/** What the list filters by: each kind of warning with each stream it's about, once (no stream when it names none) */
+export function warningKinds(warnings: Warning[]): Pick<Warning, "kind" | "stream">[] {
+    const pairs = new Map<string, Pick<Warning, "kind" | "stream">>()
+    for (const { kind, stream, streams = [stream] } of warnings) {
+        for (const each of streams) {
+            pairs.set(`${kind}\n${each ?? ""}`, { kind, stream: each })
+        }
+    }
+    return [...pairs.values()]
 }

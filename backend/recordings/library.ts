@@ -7,7 +7,7 @@ import type { Inspection } from "./inspect.ts"
 import { type FileEntry, type Listed, pairRrds, resolveId, scanFiles } from "./scan.ts"
 import { fs } from "./slow_fs.ts"
 
-const INSPECTION_VERSION = 2
+const INSPECTION_VERSION = 3
 
 export type Recording = Listed & {
     /** when it was recorded: its first message's time when the file has one, else the file's mtime */

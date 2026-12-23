@@ -2,7 +2,14 @@
 import { assert, assertEquals } from "@std/assert"
 import { join } from "node:path"
 import { inspect, QUIET_TYPES } from "../backend/recordings/inspect.ts"
-import { type EdgeSpan, streamWarnings, tfWarnings } from "../backend/recordings/warnings.ts"
+import {
+    type EdgeSpan,
+    streamWarnings,
+    tfWarnings,
+    type Warning,
+    warningKinds,
+} from "../backend/recordings/warnings.ts"
+import { hasWarning, warningCounts, type WarningFilter } from "../frontend/src/warning_filter.ts"
 import { lcmTf, range, tempDir, writeDb } from "./fixtures.ts"
 
 const T0 = 1_780_000_000
@@ -94,4 +101,28 @@ Deno.test("event-like stream types (PointStamped, Bool, Path, Twist) never get w
     for (const type of ["geometry_msgs.TwistStamped", "nav_msgs.Odometry", "sensor_msgs.Image", "PathPlan"]) {
         assert(!QUIET_TYPES.test(type), type)
     }
+})
+
+Deno.test("the list's warning filter: one warning is both the kind and the stream picked; a recording counts once", () => {
+    const warning = (kind: string, stream: string): Warning => ({ kind, stream, message: "", detail: "" })
+    const row = (warnings: Warning[]) => ({ warnings: warnings.length, warningKinds: warningKinds(warnings) })
+    const frames = new Map([["color", "camera"], ["depth", "camera"], ["imu", "imu_link"]])
+    const twice = [warning("gap", "lidar"), warning("gap", "lidar")]
+    assertEquals(warningKinds(twice), [{ kind: "gap", stream: "lidar" }])
+    const rows = [
+        row([...twice, warning("starts late", "color")]),
+        // one warning about three streams (tf never publishes their frames), and one about none
+        row(tfWarnings([edge("map", "odom"), edge("world", "base_link")], 0, 60, frames)),
+        { warnings: null }, // not read yet
+    ]
+    const kept = (filter: WarningFilter) => rows.map((r) => hasWarning(r, filter))
+    assertEquals(kept({}), [true, true, false])
+    assertEquals(kept({ kind: "gap", stream: "lidar" }), [true, false, false])
+    assertEquals(kept({ kind: "gap", stream: "color" }), [false, false, false]) // it has each, in two warnings
+    assertEquals(kept({ kind: "unplaced", stream: "imu" }), [false, true, false])
+    assertEquals(warningCounts(rows, "kind", {}), [["forest", 1], ["gap", 1], ["starts late", 1], ["unplaced", 1]])
+    assertEquals(warningCounts(rows, "stream", {}), [["color", 2], ["depth", 1], ["imu", 1], ["lidar", 1]])
+    assertEquals(warningCounts(rows, "kind", { stream: "color" }), [["starts late", 1], ["unplaced", 1]])
+    // what's picked stays offered once nothing has it
+    assertEquals(warningCounts(rows, "stream", { kind: "gap", stream: "gone" }), [["gone", 0], ["lidar", 1]])
 })

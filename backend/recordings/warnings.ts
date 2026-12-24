@@ -15,6 +15,9 @@ export type Warning = {
     at?: number
     /** recording timestamp (seconds, recorder clock) where it happens */
     time?: number
+    /** a gap warning's gaps: how many were found, and where the longest GAPS_LISTED of them start (`at` and `time` as
+     * above, earliest first) and how long each lasts */
+    gaps?: { count: number; longest: { at: number; time: number; length: number }[] }
 }
 
 export type EdgeSpan = {
@@ -251,6 +254,9 @@ function subtreeSize(root: string, edges: EdgeSpan[]): number {
 
 const median = (sorted: Float64Array | number[]) => sorted.length ? sorted[Math.floor((sorted.length - 1) / 2)] : 0
 
+/** a gap warning says where this many of its gaps are, however long the recording */
+const GAPS_LISTED = 16
+
 /**
  * One stream's timing against itself and the recording. A late start / early stop is judged against when most streams
  * start and stop (`usualStart`, `usualEnd`: their medians), so one stream that runs on past the rest doesn't make every
@@ -314,6 +320,7 @@ export function streamWarnings(
             stream: name,
             at: worst[0].at,
             time: worst[0].time,
+            gaps: { count: gaps.length, longest: worst.slice(0, GAPS_LISTED).sort((a, b) => a.at - b.at) },
         })
     }
     // a sag the gaps don't explain: windows whose own median interval is over twice the stream's (not tf's: it's many

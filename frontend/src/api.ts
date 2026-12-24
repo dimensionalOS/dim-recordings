@@ -14,6 +14,8 @@ export type StreamInfo = {
     p99Ratio: number
     maxGap: number
     gapRatio: number
+    /** the share of its messages read for the gaps and rates, when it was too big to read whole */
+    sampled?: number
 }
 
 export type TfEdge = {
@@ -59,6 +61,9 @@ export type Warning = {
     frame?: string
     at?: number
     time?: number
+    /** a gap warning's gaps: how many, and where the longest of them start and how long each lasts (absent in an
+     * inspection cached before they were listed) */
+    gaps?: { count: number; longest: { at: number; time: number; length: number }[] }
 }
 
 export type OpenTarget = {

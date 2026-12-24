@@ -1,0 +1,9 @@
+{
+    "frontendDeps": {
+        "aarch64-darwin": "15522972d5ab8fca15ef803e023e19b04d6fa9ec551b7b766cbe24a779e736d1",
+        "aarch64-linux": "15522972d5ab8fca15ef803e023e19b04d6fa9ec551b7b766cbe24a779e736d1",
+        "x86_64-darwin": "15522972d5ab8fca15ef803e023e19b04d6fa9ec551b7b766cbe24a779e736d1",
+        "x86_64-linux": "15522972d5ab8fca15ef803e023e19b04d6fa9ec551b7b766cbe24a779e736d1"
+    },
+    "backendDeps": "b0a6ef21365d3a4671671b64bf6dc3dd68dc8983bc4d77c4567e2d215c43ebc8"
+}

@@ -85,6 +85,7 @@ export class ReplaySource {
     )
     /** fired when the playhead jumps (a seek, a scrub's end, a loop): layers that accumulate start over */
     readonly #seekListeners = new Set<() => void>()
+    readonly #clearListeners = new Set<(key: string) => void>()
     /** the recording changed on disk (a stream edit): the page re-reads it */
     onReload: (() => void) | null = null
     /** the backend's answer time for the last request (ms) */
@@ -140,6 +141,14 @@ export class ReplaySource {
     onSeek(listener: () => void) {
         this.#seekListeners.add(listener)
         return () => this.#seekListeners.delete(listener)
+    }
+
+    /** A seek left a previously displayed stream without a sample at the playhead. */
+    onClear(listener: (key: string) => void) {
+        this.#clearListeners.add(listener)
+        return () => {
+            this.#clearListeners.delete(listener)
+        }
     }
 
     /** dimos-react: a pose topic's whole recorded route (`[t, x, y, z]` in its frame), read once from the file */
@@ -277,12 +286,19 @@ export class ReplaySource {
         }
     }
 
-    #onText(message: { op: string; seq?: number; error?: unknown }) {
+    #onText(message: { op: string; id?: number; seq?: number; error?: unknown }) {
         if (message.op === "done") {
             if (this.#inFlight && message.seq === this.#inFlight.seq) {
                 this.rttMs = performance.now() - this.#inFlight.at
                 this.#inFlight = null
                 this.waiting.set(false)
+            }
+        } else if (message.op === "clear" && message.id !== undefined) {
+            const sub = this.#subs.get(message.id)
+            if (sub) {
+                for (const listener of this.#clearListeners) {
+                    listener(sub.key)
+                }
             }
         } else if (message.op === "reload") {
             this.onReload?.()

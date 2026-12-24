@@ -218,17 +218,19 @@ function CameraFrame(
 ) {
     const [t, setT] = useState(span / 2)
     const [shown, setShown] = useState(span / 2)
-    const [failed, setFailed] = useState(false)
+    const [failedUrl, setFailedUrl] = useState<string | null>(null)
     useEffect(() => {
         setT(span / 2)
         setShown(span / 2)
-        setFailed(false)
+        setFailedUrl(null)
     }, [id, stream, span])
     // a frame per pause in the pointer, not per pixel moved: each one is a read from the file
     useEffect(() => {
         const timer = setTimeout(() => setShown(t), 140)
         return () => clearTimeout(timer)
     }, [t])
+    const time = span > 0 ? shown : undefined
+    const url = replayApi.frameUrl(id, stream, time)
     return (
         <div
             className="rec-camera-frame"
@@ -240,7 +242,7 @@ function CameraFrame(
                 )
             }}
         >
-            {failed
+            {failedUrl === url
                 ? (
                     <Text small muted mono className="rec-preview-note">
                         no frame from {stream} here
@@ -248,10 +250,10 @@ function CameraFrame(
                 )
                 : (
                     <img
-                        src={replayApi.frameUrl(id, stream, shown)}
-                        alt={`${stream} at ${shown.toFixed(1)} s`}
-                        onError={() => setFailed(true)}
-                        onLoad={() => setFailed(false)}
+                        src={url}
+                        alt={time === undefined ? `First frame from ${stream}` : `${stream} at ${time.toFixed(1)} s`}
+                        onError={() => setFailedUrl(url)}
+                        onLoad={() => setFailedUrl(null)}
                     />
                 )}
             <span

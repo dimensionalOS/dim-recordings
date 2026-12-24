@@ -69,9 +69,9 @@ export const replayApi = {
             "GET",
             `api/replay/${enc(id)}/path?stream=${enc(stream)}&maxPoints=${maxPoints}`,
         ),
-    /** one camera frame at t seconds after the recording's start */
-    frameUrl: (id: string, stream: string, t: number) =>
-        `api/replay/${enc(id)}/frame?stream=${enc(stream)}&t=${t.toFixed(2)}`,
+    /** Omit t for the camera's first frame. Zero seeks to the recording's start. */
+    frameUrl: (id: string, stream: string, t?: number) =>
+        `api/replay/${enc(id)}/frame?stream=${enc(stream)}${t === undefined ? "" : `&t=${t.toFixed(2)}`}`,
     renameStream: (id: string, stream: string, name: string) =>
         call<{ seconds: number }>(
             "POST",

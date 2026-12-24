@@ -13,7 +13,7 @@ import {
     Select,
     Text,
 } from "dimos-react"
-import { isDepthStream, type Topic } from "./source.ts"
+import { isDepthStream, type ReplaySource, type Topic } from "./source.ts"
 
 export interface CameraPanelState {
     id: number
@@ -48,10 +48,10 @@ function pickDefault(topics: Topic[]): Topic | null {
 }
 
 function CameraPanel(
-    { panel, index, topics, isMain, mobile, has3d, onChange, onClose, onMain }: {
+    { panel, index, source, isMain, mobile, has3d, onChange, onClose, onMain }: {
         panel: CameraPanelState
         index: number
-        topics: Topic[]
+        source: ReplaySource
         isMain: boolean
         mobile: boolean
         has3d: boolean
@@ -60,7 +60,21 @@ function CameraPanel(
         onMain: () => void
     },
 ) {
+    const { topics } = source
     const [info, setInfo] = useState<ImageInfo | null>(null)
+    const [imageVersion, setImageVersion] = useState(0)
+    useEffect(() => {
+        setInfo(null)
+    }, [panel.key])
+    useEffect(() => {
+        return source.onClear((key) => {
+            if (key === panel.key || (panel.overlay && key === panel.overlay)) {
+                // ImageView keeps the last pixels. Remount just the image, leaving the panel in place.
+                setInfo(null)
+                setImageVersion((version) => version + 1)
+            }
+        })
+    }, [source, panel.key, panel.overlay])
     const topic = topics.find((other) => other.key === panel.key) ?? null
     const depth = topic ? isDepthStream(topic.name) : false
     const overlays = topics.filter((other) => IMAGE_OVERLAY_TYPES.includes(other.type))
@@ -141,6 +155,7 @@ function CameraPanel(
     )
     const view = (
         <ImageView
+            key={`${panel.key}#${imageVersion}`}
             className="rp-camera-image"
             topic={panel.key || null}
             encoding={depth ? "dimos_lcm_depth" : "dimos_lcm_image"}
@@ -181,14 +196,15 @@ function CameraPanel(
     )
 }
 
-export function CameraPanels({ topics, state, onState, mobile, has3d }: {
-    topics: Topic[]
+export function CameraPanels({ source, state, onState, mobile, has3d }: {
+    source: ReplaySource
     state: CameraState
     onState: (update: (old: CameraState) => CameraState) => void
     mobile: boolean
     /** the recording draws in 3D (else the main camera can't give the stage back to it) */
     has3d: boolean
 }) {
+    const { topics } = source
     const { panels, main, seeded } = state
 
     // the first time, open exactly one panel on the first camera
@@ -235,7 +251,7 @@ export function CameraPanels({ topics, state, onState, mobile, has3d }: {
                     key={panel.id}
                     panel={panel}
                     index={index}
-                    topics={topics}
+                    source={source}
                     isMain={main === panel.id}
                     mobile={mobile}
                     has3d={has3d}

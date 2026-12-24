@@ -6,7 +6,9 @@ import { type PlaybackLane, Toggle, useConfirm, usePrompt, useToast } from "dimo
 import { dimosKey } from "dimos-react"
 import { type Overview, replayApi, type Timeline } from "./api.ts"
 import { useStore } from "dimos-react/three"
-import type { StreamInfo } from "./source.ts"
+import { messageOffset } from "./message.ts"
+import { MessageDialog, type MessageInspection } from "./message_dialog.tsx"
+import type { ReplaySource, StreamInfo } from "./source.ts"
 
 const KIND_LABEL: Record<StreamInfo["kind"], string> = {
     image: "camera",
@@ -22,8 +24,9 @@ const LOCKED =
 const VALID_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/
 
 export function useStreamLanes(
-    { overview, expanded, layers, onEdited }: {
+    { overview, source, expanded, layers, onEdited }: {
         overview: Overview
+        source: ReplaySource
         expanded: boolean
         /** dimos-react's LayerManager: a lane's switch is its stream's layer */
         // deno-lint-ignore no-explicit-any
@@ -35,6 +38,7 @@ export function useStreamLanes(
     const [view, setView] = useState({ from: overview.start, to: overview.end })
     const [rows, setRows] = useState<Timeline | null>(null)
     const [busy, setBusy] = useState<string | null>(null)
+    const [inspection, setInspection] = useState<MessageInspection | null>(null)
     const confirm = useConfirm()
     const prompt = usePrompt()
     const toast = useToast()
@@ -105,6 +109,16 @@ export function useStreamLanes(
         return name
     }
 
+    const inspect = async (stream: StreamInfo) => {
+        const { t, start } = source.playhead.get()
+        source.pause()
+        const query = { stream, time: t, offset: messageOffset(t, start) }
+        setInspection(query)
+        const result = await replayApi.message(overview.id, stream.name, query.offset).catch((error: Error) => error)
+        // Closing or inspecting again replaces the query, even at the same playhead.
+        setInspection((current) => current === query ? { ...query, result } : current)
+    }
+
     const locked = !overview.editable
     const lanes = overview.streams.map((stream): PlaybackLane => {
         const key = dimosKey(stream.name, stream.type)
@@ -138,6 +152,13 @@ export function useStreamLanes(
                 : undefined,
             menu: [
                 { heading: stream.name },
+                {
+                    label: "Inspect message",
+                    disabled: busy !== null,
+                    onSelect: () => inspect(stream),
+                    "data-testid": `stream-inspect-${stream.name}`,
+                },
+                "-",
                 {
                     label: "Rename…",
                     disabled,
@@ -203,5 +224,12 @@ export function useStreamLanes(
             ],
         }
     })
-    return { lanes, view, setView, dialogs: null }
+    const dialogs = inspection && (
+        <MessageDialog
+            inspection={inspection}
+            source={source}
+            onClose={() => setInspection(null)}
+        />
+    )
+    return { lanes, view, setView, dialogs }
 }

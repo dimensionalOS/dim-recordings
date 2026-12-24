@@ -420,6 +420,20 @@ body {
     text-overflow: ellipsis;
     white-space: nowrap;
 }
+.rp-message {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.rp-message-fields {
+    flex: none;
+    max-height: 40vh;
+    overflow: auto;
+    white-space: pre-wrap;
+    margin: 0;
+    padding: 10px;
+    background: var(--dimos-desktop--primary--bg--page);
+    border: 1px solid var(--dimos-desktop--line--hair);
+}
 .rp-stats {
     position: absolute;
     left: 12px;

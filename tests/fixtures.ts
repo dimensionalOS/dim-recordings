@@ -102,6 +102,8 @@ export type StreamSpec = {
     codec?: string
     times: number[]
     blob?: (i: number) => Uint8Array
+    /** its table can't be read: its ts column is gone */
+    damaged?: boolean
 }
 
 export function writeDb(path: string, streams: StreamSpec[]) {
@@ -123,6 +125,9 @@ export function writeDb(path: string, streams: StreamSpec[]) {
                 stream.blob ? stream.blob(i) : new Uint8Array([0]),
             )
         })
+        if (stream.damaged) {
+            db.exec(`ALTER TABLE ${table} RENAME COLUMN ts TO gone`)
+        }
     }
     db.close()
 }
@@ -136,7 +141,12 @@ export type ChannelSpec = {
     data?: (i: number) => Uint8Array
 }
 
-export async function writeMcap(path: string, channels: ChannelSpec[]) {
+/** `options`: McapWriter's own, for a file its writer left something out of (`useMessageIndex: false`). */
+export async function writeMcap(
+    path: string,
+    channels: ChannelSpec[],
+    options: Partial<ConstructorParameters<typeof McapWriter>[0]> = {},
+) {
     const file = await Deno.open(path, { write: true, create: true, truncate: true })
     let position = 0n
     const mcap = new McapWriter({
@@ -147,6 +157,7 @@ export async function writeMcap(path: string, channels: ChannelSpec[]) {
             },
             position: () => position,
         },
+        ...options,
     })
     await mcap.start({ profile: "", library: "test" })
     const messages: { channelId: number; time: number; data: Uint8Array }[] = []

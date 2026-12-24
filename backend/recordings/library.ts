@@ -3,7 +3,7 @@
 import { isAbsolute, join, relative } from "node:path"
 import type { Config } from "../config.ts"
 import { inChild, JobCancelled, laneFor } from "./child_jobs.ts"
-import type { Inspection } from "./inspect.ts"
+import { type Inspection, partialReason } from "./inspect.ts"
 import { type FileEntry, type Listed, pairRrds, resolveId, scanFiles } from "./scan.ts"
 import { fs } from "./slow_fs.ts"
 
@@ -15,6 +15,8 @@ export type Recording = Listed & {
     recordedFrom: "messages" | "mtime"
     duration: number | null
     summary: string | null
+    /** what its checks didn't read; null when nothing says so, or the file isn't read (yet, or at all) */
+    partial: string | null
     /** null while the file hasn't been read yet (a background job reads it, then a `recordings` event fires) */
     inspection: Inspection | null
     note: string
@@ -304,13 +306,15 @@ export class Library {
         const start = inspection?.start ?? null
         // a recording's own clock when it looks like wall time (after 2000, not in the future), else the file's mtime
         const plausible = start !== null && start > 946684800 && start < Date.now() / 1000 + 86400
+        const partial = inspection && !inspection.error ? partialReason(inspection) : null
         return {
             ...item,
             recorded: plausible ? start! : item.modified,
             recordedFrom: plausible ? "messages" : "mtime",
             duration: inspection?.duration ?? null,
             summary: inspection?.summary ?? null,
-            inspection,
+            partial,
+            inspection: inspection && { ...inspection, partial },
             note,
         }
     }

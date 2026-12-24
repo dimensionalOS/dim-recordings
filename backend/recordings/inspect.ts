@@ -29,8 +29,9 @@ export type StreamInfo = {
     p99Ratio: number
     maxGap: number
     gapRatio: number
-    /** the share of its messages read for the gaps and rates, when it was too big to read whole (windows across it) */
-    sampled?: number
+    /** the share of its messages read for the gaps and rates, when that isn't all: too big to read whole (windows across
+     * it), or some without an index; 0 when none could be, null when nothing says how many there are */
+    sampled?: number | null
 }
 
 export type TfTree = {
@@ -58,6 +59,8 @@ export type Inspection = {
     warnings: Warning[]
     /** a short line for the list: "1 camera · 2 point clouds · odometry · tf" */
     summary: string
+    /** partialReason() below: the library works it out when it lists the file, the cache doesn't hold it */
+    partial?: string | null
     error?: string
 }
 
@@ -273,10 +276,14 @@ function finish(
         ...streams.filter((s) => !quiet.has(s.name)).flatMap((s) =>
             streamWarnings(s.name, timesOf(s.name), start, end, usualStart, usualEnd, /TFMessage$/.test(s.type))
                 .map((w) =>
-                    s.sampled && (w.kind === "gap" || w.kind === "rate drop")
+                    s.sampled !== undefined && (w.kind === "gap" || w.kind === "rate drop")
                         ? {
                             ...w,
-                            detail: `${w.detail} · in the ${Math.max(1, Math.round(s.sampled * 100))}% of it read`,
+                            detail: `${w.detail} · in the ${
+                                s.sampled === null
+                                    ? "part"
+                                    : `${Math.min(99, Math.max(1, Math.round(s.sampled * 100)))}%`
+                            } of it read`,
                         }
                         : w
                 )
@@ -329,6 +336,27 @@ function coverageOf(windows: number, sampledEvery: number) {
     return windows > 1 ? `${TF_WINDOWS} windows of ${TF_WINDOW} s, every ${Math.round(sampledEvery)} s` : "all of it"
 }
 
+/** Why no warnings isn't a clean bill: what the checks didn't read ("timing only partly read in 2 of 9 streams · 176 of
+ * 401 tf messages read"), null when nothing says so. Worked out from an inspection's own numbers, so one cached by an
+ * older build has it too, but for a `sampled` that build didn't set. */
+export function partialReason({ format, messages, streams, tf }: Inspection): string | null {
+    const of = (some: StreamInfo[]) => `${some.length} of ${streams.length} streams`
+    const unread = streams.filter((s) => s.start === null && (s.count > 0 || s.sampled !== undefined))
+    const sampled = streams.filter((s) => s.start !== null && s.sampled !== undefined)
+    const names = tfStreams(streams)
+    // when nothing says how many there are (null; 1 in an older cache), `count` is only what was read: no total for tf
+    const counted = streams.filter((s) => names.includes(s.name) && s.sampled !== null && s.sampled !== 1)
+    const tfCount = counted.reduce((sum, s) => sum + s.count, 0)
+    const reasons = [
+        unread.length && `${of(unread)} ${format === "mcap" ? "without a usable index" : "unreadable"}`,
+        sampled.length && `timing only partly read in ${of(sampled)}`,
+        tf.source && !tf.edges.length
+            ? `no frames read from ${tf.source}`
+            : tf.messages < tfCount && `${tf.messages} of ${tfCount} tf messages read`,
+    ]
+    return reasons.filter(Boolean).join(" · ") || (messages ? null : "no messages found")
+}
+
 /** A .db stream's times by id (no sort over ts, which has no index): whole when `keep` holds it, else windows of
  * consecutive ids across it with NaN between them. */
 function dbTimes(db: DatabaseSync, table: string, range: { low: number; high: number }, keep: number): Float64Array {
@@ -364,9 +392,9 @@ export async function inspectDb(path: string): Promise<Inspection> {
         )
         const ranges = rows.map(({ name }) => {
             try {
-                return tables.has(name) ? idRange(db, name) : null
+                return tables.has(name) ? idRange(db, name) : null // a stream registered without its table
             } catch {
-                return null // a stream registered without its table
+                return undefined // an unreadable table
             }
         })
         const counts = ranges.map((range) => range ? range.high - range.low + 1 : 0)
@@ -384,11 +412,12 @@ export async function inspectDb(path: string): Promise<Inspection> {
                 // a config that isn't JSON: the stream still has rows
             }
             const range = ranges[i]
+            let unreadable = range === undefined
             let times: Float64Array = new Float64Array(0)
             try {
                 times = range ? dbTimes(db, name, range, keeps[i]) : times
             } catch {
-                // an unreadable table: no times
+                unreadable = true // no times
             }
             // whole: the rows read are its count (ids can skip); in windows, its id span is
             const whole = counts[i] <= keeps[i]
@@ -399,7 +428,7 @@ export async function inspectDb(path: string): Promise<Inspection> {
                 type: shortType(payload),
                 encoding: codec,
                 hasSchema: true,
-                ...(whole ? {} : { sampled: keeps[i] / counts[i] }),
+                ...(unreadable ? { sampled: 0 } : whole ? {} : { sampled: keeps[i] / counts[i] }),
             })
         }
         const names = tfStreams(streams)
@@ -516,7 +545,7 @@ export async function inspectMcap(path: string): Promise<Inspection> {
                 type: shortType(typeName),
                 encoding: channel.messageEncoding,
                 hasSchema: !!schema && schema.data.byteLength > 0,
-                ...(read && !read.whole && count > 0 ? { sampled: Math.min(1, times.length / count) } : {}),
+                ...(read && !read.whole ? { sampled: read.seen < count ? read.seen / count : null } : {}),
                 channel,
             })
         }

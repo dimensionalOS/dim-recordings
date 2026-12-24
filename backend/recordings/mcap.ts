@@ -54,13 +54,14 @@ const MESSAGE_INDEX_OPCODE = 0x07
 /**
  * Each channel's message log times from the MessageIndex records after each chunk (16 bytes a message), at most
  * `budget` times over all channels: a channel too big for its share keeps windows of consecutive chunks across it,
- * with NaN between them. Only the chunks some channel keeps are read. null when the file has no indexes.
+ * with NaN between them. Only the chunks some channel keeps are read. `seen`: how many messages' times that is, `whole`:
+ * all of them, as far as the file says. null when the file has no indexes.
  * (dtk tools/db_summary.js)
  */
 export async function logTimesFromIndexes(
     mcap: McapFile,
     budget: number,
-): Promise<Map<number, { times: Float64Array; count: number; whole: boolean }> | null> {
+): Promise<Map<number, { times: Float64Array; count: number; seen: number; whole: boolean }> | null> {
     const { reader } = mcap
     const chunks = [...reader.chunkIndexes].sort((a, b) =>
         Number(a.messageStartTime - b.messageStartTime) || Number(a.chunkStartOffset - b.chunkStartOffset)
@@ -82,7 +83,8 @@ export async function logTimesFromIndexes(
         return counted !== undefined ? Number(counted) : Number.MAX_SAFE_INTEGER
     })
     const keeps = shares(counts, budget)
-    type Want = { times: Float64Array; n: number; last: number; whole: boolean }
+    /** `n` counts the NaNs too, `seen` doesn't; `left`: how many of its chunks' indexes aren't read to the end (yet) */
+    type Want = { times: Float64Array; n: number; seen: number; last: number; left: number }
     const wants = new Map<number, Want>()
     /** chunk → the channels that want its index entries */
     const byChunk = new Map<number, number[]>()
@@ -95,7 +97,8 @@ export async function logTimesFromIndexes(
             const chunkShare = Math.max(1, Math.floor(list.length * keeps[k] / counts[k]))
             picked = windowsOf(list.length, chunkShare).flatMap(([first, length]) => list.slice(first, first + length))
         }
-        wants.set(id, { times: new Float64Array(Math.max(0, keeps[k]) + 16), n: 0, last: -2, whole })
+        const times = new Float64Array(Math.max(0, keeps[k]) + 16)
+        wants.set(id, { times, n: 0, seen: 0, last: -2, left: list.length })
         for (const c of picked) {
             byChunk.set(c, [...(byChunk.get(c) ?? []), id])
         }
@@ -135,23 +138,31 @@ export async function logTimesFromIndexes(
                 }
                 want.last = at
                 const entriesEnd = pos + 6 + view.getUint32(pos + 2, true)
-                for (let entry = pos + 6; entry + 16 <= entriesEnd && want.n < want.times.length; entry += 16) {
+                let entry = pos + 6
+                for (; entry + 16 <= entriesEnd && want.n < want.times.length; entry += 16) {
                     want.times[want.n++] = Number(view.getBigUint64(entry, true)) / 1e9
+                    want.seen++
+                }
+                if (entry === entriesEnd) {
+                    want.left--
                 }
             }
             pos += recordLength
         }
     }
-    const out = new Map<number, { times: Float64Array; count: number; whole: boolean }>()
+    // without statistics, a chunk that lists no indexes may hold any channel's messages
+    const unlisted = !reader.statistics?.channelMessageCounts.size && chunks.some((c) => !c.messageIndexOffsets.size)
+    const out = new Map<number, { times: Float64Array; count: number; seen: number; whole: boolean }>()
     for (const [k, id] of ids.entries()) {
         const want = wants.get(id)!
         let times = want.times.subarray(0, want.n)
         while (times.length && Number.isNaN(times[times.length - 1])) {
             times = times.subarray(0, times.length - 1)
         }
-        const whole = want.whole && !times.some(Number.isNaN)
-        const counted = counts[k] === Number.MAX_SAFE_INTEGER ? times.length : counts[k]
-        out.set(id, { times: sortRuns(times), count: counted, whole })
+        const counted = counts[k] === Number.MAX_SAFE_INTEGER ? want.seen : counts[k]
+        // fewer times than messages: a chunk that lists no index for it
+        const whole = !unlisted && want.left === 0 && want.seen >= counted
+        out.set(id, { times: sortRuns(times), count: counted, seen: want.seen, whole })
     }
     return out
 }

@@ -3,8 +3,9 @@ import { assert, assertEquals } from "@std/assert"
 import { join } from "node:path"
 import { handle } from "../backend/http.ts"
 import { buildRoutes, INFO } from "../backend/routes.ts"
+import { openMcap } from "../backend/recordings/mcap.ts"
 import { makeServices } from "../backend/services.ts"
-import { lcmTf, range, tempDir, writeDb } from "./fixtures.ts"
+import { lcmTf, range, tempDir, writeDb, writeMcap } from "./fixtures.ts"
 
 async function app() {
     const dir = await tempDir()
@@ -33,6 +34,75 @@ async function app() {
     }
     return { dir, call, services }
 }
+
+Deno.test("api: a row and its detail say what went unread, whatever the checks found in the rest", async () => {
+    const { dir, call } = await app()
+    const T0 = 1_780_000_000
+    const odom = { name: "odom", payload: "dimos.msgs.nav_msgs.Odometry.Odometry", times: range(T0, 100, 0.1) }
+    writeDb(join(dir, "empty.db"), [])
+    const [goal, idle] = [{ ...odom, name: "goal", times: [T0 + 5] }, { ...odom, name: "idle", times: [] }]
+    writeDb(join(dir, "sparse.db"), [odom, goal, idle])
+    writeDb(join(dir, "damaged.db"), [odom, { ...odom, name: "imu", damaged: true }])
+    const times = [...range(T0, 200, 0.1), ...range(T0 + 30, 200, 0.1)] // a 10 s gap
+    const channel = { topic: "/odom", encoding: "lcm" as const, times }
+    const tf = { ...channel, topic: "/tf", data: () => lcmTf("map", "odom") }
+    await writeMcap(join(dir, "windows.mcap"), [channel, tf])
+    await writeMcap(join(dir, "unindexed.mcap"), [channel, tf], { useMessageIndex: false })
+    const cmd = { ...channel, topic: "/cmd_vel", encoding: "cdr" as const, schema: "geometry_msgs/msg/Twist" }
+    // without statistics nothing says how many messages there are, and only a stream's first chunk is read
+    await writeMcap(join(dir, "uncounted.mcap"), [channel, cmd, tf], { useStatistics: false, chunkSize: 48_000 })
+    const once = [{ ...channel, times: [T0] }, { ...cmd, times: [] }]
+    await writeMcap(join(dir, "once.mcap"), once, { useStatistics: false })
+    await writeMcap(join(dir, "neither.mcap"), [channel], { useStatistics: false, useMessageIndex: false })
+    // its last two tf messages are cut short
+    const cut = (i: number) => lcmTf("map", "odom").subarray(0, i < 98 ? undefined : 24)
+    await writeMcap(join(dir, "cut_tf.mcap"), [{ ...tf, times: odom.times, data: cut }])
+    // in the middle one of its three chunks, `cmd_vel`'s index lists no messages and `stop`'s isn't one any more: the
+    // first loses its last time, the second its middle one
+    const twice = { ...cmd, times: [T0 + 1, T0 + 31] }
+    const thrice = { ...cmd, topic: "/stop", times: [...twice.times, T0 + 49] }
+    await writeMcap(join(dir, "lost.mcap"), [channel, twice, thrice], { chunkSize: 5000 })
+    const { reader, close } = await openMcap(join(dir, "lost.mcap"))
+    close()
+    const bytes = await Deno.readFile(join(dir, "lost.mcap"))
+    const [, last, middle] = reader.chunkIndexes[1].messageIndexOffsets.values()
+    bytes[Number(last) + 11] = 0 // the length of its list, after the opcode, the record's length and the channel id
+    bytes[Number(middle)] = 0 // its opcode
+    await Deno.writeFile(join(dir, "lost.mcap"), bytes)
+    // a byte short, its index loses the last of 31 messages, the one after a gap: no statistics say that it was there
+    const short = join(dir, "cut_index.mcap")
+    await writeMcap(short, [{ ...channel, times: [...range(T0, 30, 0.1), T0 + 13] }], { useStatistics: false })
+    const file = await openMcap(short)
+    file.close()
+    const shortened = await Deno.readFile(short)
+    const [index] = file.reader.chunkIndexes[0].messageIndexOffsets.values()
+    shortened[Number(index) + 11]-- // 496 bytes to 495
+    await Deno.writeFile(short, shortened)
+    const expected: [id: string, warnings: number, partial: string | null][] = [
+        ["a.db", 0, null],
+        ["cut_index.mcap", 0, "timing only partly read in 1 of 1 streams"],
+        ["cut_tf.mcap", 0, "98 of 100 tf messages read"],
+        ["damaged.db", 0, "1 of 2 streams unreadable"],
+        ["empty.db", 0, "no messages found"],
+        ["lost.mcap", 1, "timing only partly read in 2 of 3 streams"],
+        ["neither.mcap", 0, "1 of 1 streams without a usable index"],
+        ["once.mcap", 0, null], // one message, or none, is all there is
+        ["sparse.db", 0, null],
+        ["uncounted.mcap", 2, "timing only partly read in 3 of 3 streams"],
+        ["unindexed.mcap", 0, "2 of 2 streams without a usable index · no frames read from tf"],
+        ["windows.mcap", 2, "131 of 400 tf messages read"],
+    ]
+    const read = async (id: string) => (await call("GET", `api/recordings/${id}`)).body.inspection
+    const details = await Promise.all(expected.map(([id]) => read(id)))
+    assertEquals(details.map((d) => d.partial), expected.map(([, , partial]) => partial))
+    const shares = (await read("lost.mcap")).streams.map((s: { sampled?: number }) => s.sampled)
+    assertEquals(shares, [1 / 2, undefined, 2 / 3]) // cmd_vel, odom, stop
+    const gaps: { detail: string }[] = (await read("uncounted.mcap")).warnings
+    assertEquals(gaps.map((w) => w.detail.split(" · ").at(-1)), Array(2).fill("in the part of it read"))
+    const { sections } = (await call("GET", "api/recordings?sort=name&order=asc")).body
+    const rows: { id: string; warnings: number; partial: string | null }[] = sections[0].recordings
+    assertEquals(rows.map((r) => [r.id, r.warnings, r.partial]), expected)
+})
 
 Deno.test("api: list → summary → note → rename → duplicate → delete", async () => {
     const { dir, call } = await app()

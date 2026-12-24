@@ -1,5 +1,5 @@
 // Hash routes: `#/` the library, `#/transfer` the library with the transfer dialog open (Desktop's "Transfer
-// recordings" notification opens this), `#/replay/<id>` the Replayer (views/Replay.tsx).
+// recordings" notification opens this), `#/replay/<id>` the Replayer, `#/replay-at/<t>/<id>` paused at recording time t.
 import { lazy, Suspense, useEffect, useState } from "react"
 import { Button, EmptyState, ErrorBoundary } from "dimos-react"
 import { Library } from "./views/Library.tsx"
@@ -12,9 +12,27 @@ const Replay = lazy(() => import("./views/Replay.tsx").then((module) => ({ defau
 export type Route = { view: "library"; transfer?: boolean } | {
     view: "replay"
     id: string
+    at?: number
+}
+
+export function replayHash(id: string, at?: number) {
+    const route = at === undefined ? "replay" : `replay-at/${at}`
+    return `#/${route}/${encodeURIComponent(id)}`
 }
 
 export function parseRoute(hash: string): Route {
+    if (/^#\/replay-at(?:[/#?]|$)/.test(hash)) {
+        const [, , time, encoded = ""] = hash.split("/", 4)
+        const at = Number(time)
+        try {
+            const id = decodeURIComponent(encoded)
+            // Accept exactly what we copy. A missing time mustn't become zero or a cut-off escape a different id.
+            if (id && Number.isFinite(at) && replayHash(id, at) === hash) return { view: "replay", id, at }
+        } catch {
+            // malformed percent-encoding
+        }
+        return { view: "replay", id: "" }
+    }
     const match = hash.match(/^#\/replay\/(.+)$/)
     if (match) {
         let id = match[1]
@@ -29,11 +47,7 @@ export function parseRoute(hash: string): Route {
 }
 
 export function go(route: Route) {
-    location.hash = route.view === "replay"
-        ? `#/replay/${encodeURIComponent(route.id)}`
-        : route.transfer
-        ? "#/transfer"
-        : "#/"
+    location.hash = route.view === "replay" ? replayHash(route.id, route.at) : route.transfer ? "#/transfer" : "#/"
 }
 
 export function App() {
@@ -73,7 +87,7 @@ export function App() {
             {route.view === "replay"
                 ? dirsSent && (
                     <Suspense fallback={null}>
-                        <Replay id={route.id} />
+                        <Replay id={route.id} at={route.at} />
                     </Suspense>
                 )
                 : <Library transfer={!!route.transfer} />}

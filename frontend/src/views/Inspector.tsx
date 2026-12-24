@@ -529,7 +529,7 @@ function TfPane(
         return <Text small muted>No tf stream.</Text>
     }
     if (!tf.edges.length) {
-        return <Text small muted>No frames in {tf.source}.</Text>
+        return <Text small muted>No frames read from {tf.source}.</Text>
     }
     const children = new Map<string, TfTree["edges"]>()
     for (const edge of tf.edges) {
@@ -606,11 +606,7 @@ function WarningList(
     { warnings, limit }: { warnings: Warning[]; limit?: number },
 ) {
     if (!warnings.length) {
-        return (
-            <Alert tone="ok" title="Nothing to flag" data-testid="no-issues">
-                no gaps, rate drops or tf problems found
-            </Alert>
-        )
+        return <Text small muted data-testid="no-issues">No warnings.</Text>
     }
     return (
         <div className="rec-warnings" data-testid="warnings">
@@ -959,11 +955,20 @@ export function Inspector(
                                 )}
                             </>
                         )
-                        : (
-                            <Alert tone="ok" title="Healthy">
-                                no gaps, rate drops or tf problems found
+                        : inspection.error
+                        ? (
+                            <Alert tone="warn" title="Unreadable" style={{ overflowWrap: "anywhere" }}>
+                                {inspection.error}
+                            </Alert>
+                        )
+                        : !inspection.partial && (
+                            <Alert tone="ok" title="Checked">
+                                no gaps, rate drops or tf problems found in what was read
                             </Alert>
                         )}
+                    {inspection?.partial && (
+                        <Alert title="Partially checked" data-testid="partial">{inspection.partial}</Alert>
+                    )}
                 </div>
             </div>
             <Tabs

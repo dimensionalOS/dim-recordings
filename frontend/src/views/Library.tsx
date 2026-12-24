@@ -523,20 +523,22 @@ export function Library({ transfer = false }: { transfer?: boolean }) {
         const warningCount = isRrd ? 0 : r.warnings ?? 0
         const live = isRrd ? undefined : uploadsByPath.get(recording.path)
         const ticked = !!picking?.ids.has(recording.id)
+        const found = `needs attention: ${warningCount} warning${warningCount === 1 ? "" : "s"}`
+        const partly = r.partial ? `partially checked: ${r.partial}` : ""
         const status = isRrd
             ? null
             : r.error
             ? <Badge tone="warn" title="unreadable">!</Badge>
             : warningCount
             ? (
-                <Badge tone="warn" dot title={`${warningCount} warnings`}>
+                <Badge tone="warn" dot title={partly ? `${found} · ${partly}` : found}>
                     {warningCount}
                 </Badge>
             )
             : (
                 <StatusDot
-                    tone={r.warnings === null ? "info" : "ok"}
-                    label={r.warnings === null ? "not read yet" : "no issues found"}
+                    tone={r.warnings === null ? "info" : partly ? "off" : "ok"}
+                    label={r.warnings === null ? "not read yet" : partly || "checked: no issues found in what was read"}
                 />
             )
         return (

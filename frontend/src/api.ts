@@ -48,6 +48,8 @@ export type Inspection = {
     /** what looks wrong, worst first (backend/recordings/warnings.ts) */
     warnings: Warning[]
     summary: string
+    /** what the checks didn't read (backend/recordings/inspect.ts), so no warnings isn't a clean bill; null: none known */
+    partial?: string | null
     error?: string
 }
 
@@ -178,6 +180,8 @@ export type Recording = {
     messages: number | null
     /** how many warnings its summary has; null until it's been read */
     warnings: number | null
+    /** what its checks didn't read, as in its inspection */
+    partial?: string | null
     inspected: boolean
     error: string | null
     thumbnail: Thumb

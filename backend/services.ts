@@ -4,6 +4,7 @@ import { Jobs } from "./recordings/convert.ts"
 import { Transfers } from "./recordings/drive_routes.ts"
 import { Drives } from "./recordings/drives.ts"
 import { notifyDrive } from "./recordings/notify.ts"
+import { pictureRoute } from "./recordings/pictures.ts"
 import { Library } from "./recordings/library.ts"
 import type { Services } from "./recordings/routes.ts"
 import { Thumbnailer } from "./recordings/thumb_worker.ts"
@@ -19,5 +20,13 @@ export function makeServices(config: Config): Services {
     // a drive's recordings get previews too, first, so the transfer dialog can show which is which
     thumbnails.extra = () => drives.files()
     const transfers = new Transfers(library, drives)
-    return { library, jobs, thumbnails, uploads: new Uploads(config, new Baselines(config.dataDir)), drives, transfers }
+    return {
+        library,
+        pictures: pictureRoute(library),
+        jobs,
+        thumbnails,
+        uploads: new Uploads(config, new Baselines(config.dataDir)),
+        drives,
+        transfers,
+    }
 }

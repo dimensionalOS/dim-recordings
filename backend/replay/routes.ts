@@ -16,6 +16,7 @@ import { editMcap } from "./edit_mcap.ts"
 import { bytesPerPixel, decodeImage, decodeObject, type ImageFrame } from "./payload.ts"
 import { acquire, closeNow, Session } from "./player.ts"
 import { atOrBefore, type Source } from "./source.ts"
+import { isVideoType, VideoFrames } from "./video.ts"
 import { Thumbs } from "./thumbs.ts"
 
 const ID = {
@@ -383,7 +384,9 @@ export function replayRoutes({ library }: Services): Route[] {
                     }
                     const start = await recordingStart(source)
                     const i = Math.max(0, atOrBefore(times, start + (Number(t) || 0)))
-                    const image = decodeImage(meta, await source.read(meta.name, i))
+                    const image = isVideoType(meta.type)
+                        ? await new VideoFrames(source, meta).frameAt(i)
+                        : decodeImage(meta, await source.read(meta.name, i))
                     if (!image) {
                         throw new HttpError(500, "couldn't read that frame")
                     }
@@ -639,7 +642,7 @@ const PIX_FMT: Record<string, string> = {
 }
 
 /** An encoded frame as it is; raw pixels → png through ffmpeg. */
-async function encodeImage(
+export async function encodeImage(
     image: ImageFrame,
 ): Promise<{ data: Uint8Array; type: string }> {
     if (["jpeg", "png", "webp"].includes(image.encoding)) {

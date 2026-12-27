@@ -129,9 +129,18 @@ async function file(path: string): Promise<Response> {
     return new Response("not found", { status: 404 })
 }
 
-async function serve(request: Request): Promise<Response> {
+// A worker may be inside inference and unable to notice EOF on its pipe.
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+    Deno.addSignalListener(signal, () => {
+        services.pictures.close()
+        Deno.exit()
+    })
+}
+addEventListener("unload", services.pictures.close)
+
+async function serve(request: Request, info: Deno.ServeHandlerInfo): Promise<Response> {
     const path = new URL(request.url).pathname
-    return (await handle(request, routes, INFO)) ?? file(path)
+    return (await handle(request, routes, INFO, info.remoteAddr)) ?? file(path)
 }
 
 const socket = dimosApp.socket

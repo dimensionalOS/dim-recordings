@@ -3,3 +3,7 @@ result
 node_modules/
 frontend/dist/
 frontend/vendor/
+
+.ask/
+.venv/
+__pycache__/

@@ -72,7 +72,14 @@ provides:
         - api/uploads/*
         - api/thumbnails/*
         - api/notes/*
+        - api/pictures
     paths:
+        /api/pictures:
+            post:
+                description: Plan, start, stop or search a local camera index
+                responses:
+                    "200":
+                        description: OK
         /api/recordings:
             get:
                 description: >-

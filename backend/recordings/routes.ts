@@ -9,6 +9,7 @@ import type { Transfers } from "./drive_routes.ts"
 import type { Drives } from "./drives.ts"
 import { cleanDirs, Library, NotFound, type Recording } from "./library.ts"
 import { environment, openIn, type OpenTarget, openTargets, reveal } from "./open.ts"
+import type { pictureRoute } from "./pictures.ts"
 import { type Order, sections, type SortKey } from "./sort.ts"
 import { Thumbnailer } from "./thumb_worker.ts"
 import { ffmpeg } from "./thumbnails.ts"
@@ -16,6 +17,7 @@ import { topicSummary } from "./reupload.ts"
 import { type Uploaded, Uploads } from "./uploads.ts"
 
 export type Services = {
+    pictures: ReturnType<typeof pictureRoute>
     library: Library
     jobs: Jobs
     thumbnails: Thumbnailer

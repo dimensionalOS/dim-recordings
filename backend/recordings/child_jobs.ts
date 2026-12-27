@@ -2,7 +2,7 @@
 // child deno with a capped heap, one at a time per lane. A 300 GB file then only slows its own job, never the server's
 // answers or the robot: the server's thread never runs a long SQLite call (node:sqlite is synchronous), and a job
 // that outgrows its heap dies alone. Background lanes run under `ionice -c 3` (Linux) and `nice -n 19`.
-import { buildPreview } from "./cloud_preview.ts"
+import { buildPreview, type PreviewOptions } from "./cloud_preview.ts"
 import { type DbEdit, editDb } from "../replay/edit_db.ts"
 import type { Inspection } from "./inspect.ts"
 import { inspect } from "./inspect.ts"
@@ -16,7 +16,7 @@ const jobs = {
     thumbnail: (path: string, format: "db" | "mcap", inspection: Inspection, folder: string) =>
         buildThumbnail(path, format, inspection, folder),
     pathPreview: (path: string) => pathPreview(path),
-    cloudPreview: (path: string) => buildPreview(path),
+    cloudPreview: (path: string, options?: PreviewOptions) => buildPreview(path, options),
     editDb: (path: string, edit: DbEdit) => editDb(path, edit),
 }
 type Jobs = typeof jobs

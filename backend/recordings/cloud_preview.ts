@@ -1,12 +1,14 @@
-// TEMPORARY (until dimos's gateway previews .mcap uploads itself, dimos PR 4614): the console's spatial preview for an
-// uploaded .mcap, built here and sent to the cloud (PUT /v1/data/uploads/{id}/preview). A port of dimos
-// dimos/cloud/preview.py build() (format dimos-spatial-preview-v2) without the timelapse. Every step fails silently: no
-// preview is the worst outcome, never a broken upload.
+// A recording's spatial preview (format dimos-spatial-preview-v2): its lidar map and scans, its path and some camera
+// frames, as the cloud console's inspector plays them. A port of dimos dimos/cloud/preview.py build() without the
+// timelapse; it can also cut a preview to some seconds of a recording (PreviewOptions). Only the upload at the end
+// of this file is TEMPORARY: the app builds an uploaded .mcap's preview and sends it to the cloud
+// (PUT /v1/data/uploads/{id}/preview) until dimos's gateway previews .mcap uploads itself. Every step fails silently:
+// no preview is the worst outcome, never a broken upload.
 import { join } from "node:path"
 import { decodeCloud, decodeObject } from "../replay/payload.ts"
 import { atOrBefore, openSource, type Source, type StreamMeta } from "../replay/source.ts"
-import { decodeCdrImage, type DecodedImage, decodeLcmCompressedImage, decodeLcmImage } from "./messages.ts"
-import { compressedSize, ffmpeg, imageClass, writeFrame } from "./thumbnails.ts"
+import { decodeCdrImage, type DecodedImage, decodeLcmCompressedImage, decodeLcmImage, unwrapBlob } from "./messages.ts"
+import { compressedSize, ffmpeg, imageClass, WIDTH, writeFrame } from "./thumbnails.ts"
 import type { Config } from "../config.ts"
 import { dimosApp } from "../dimos_app.ts"
 import { inChild, laneFor } from "./child_jobs.ts"
@@ -20,7 +22,8 @@ const PREVIEW_MAP_VOXEL = 0.1
 const PREVIEW_MAP_POINTS = 40_000
 const PREVIEW_SCAN_POINTS = 4_000
 const PREVIEW_JOY_SAMPLES = 1500
-const PREVIEW_BAND = [-0.5, 2.0]
+/** the heights a preview keeps of the lidar: from half a metre under the robot to two over it */
+export const PREVIEW_BAND = [-0.5, 2.0]
 const WORLD_FRAMES = ["world", "map", "odom"]
 /** the server refuses a preview over 4 MB */
 const PREVIEW_MAX_BYTES = 4 * 1024 * 1024 - 64 * 1024
@@ -49,6 +52,50 @@ function evenly(n: number, k: number): Set<number> {
         return new Set([0])
     }
     return new Set([...Array(m).keys()].map((i) => Math.floor((i * (n - 1)) / (m - 1))))
+}
+
+/** What a preview covers: the whole recording thinned to an overview (the cloud's), or a cut to some of its seconds. */
+export type PreviewOptions = {
+    /**
+     * only the messages recorded in [start, end), seconds on the recording's clock. A cut stands on its own: its times
+     * count from start and its places from where the robot is then (its first pose in the cut is 0, 0, 0; with no
+     * poses, the foot of the first scan, or its sensor), so it doesn't say where in its map that was. Only poses in
+     * the frame of that first one count, and of the lidar only what lies within CUT_REACH of the robot at that moment
+     */
+    window?: [number, number]
+    /** how many timed scans, and how many camera frames, at most (default PREVIEW_FRAMES) */
+    frames?: number
+    /** false: no camera frames; "full": each as it was recorded (a jpeg stream's own picture), not a WIDTH px thumbnail */
+    camera?: boolean | "full"
+    /** the largest preview, in bytes of JSON (default: what the cloud takes) */
+    maxBytes?: number
+    /**
+     * the map's voxel size in metres (default PREVIEW_MAP_VOXEL); a finer map may hold as many more points. Given,
+     * every point is stored at the centre of its voxel and the preview says `voxel`, so a player can draw the points
+     * as cubes that touch
+     */
+    voxel?: number
+}
+
+/** the first index of ascending `times` at or after `t` */
+function firstAtOrAfter(times: Float64Array, t: number): number {
+    let low = 0, high = times.length
+    while (low < high) {
+        const middle = (low + high) >> 1
+        if (times[middle] < t) {
+            low = middle + 1
+        } else {
+            high = middle
+        }
+    }
+    return low
+}
+
+/** A stream's messages inside `window` (all of them without one): at most `most`, evenly spread, in time order. */
+function spread(times: Float64Array, most: number, window?: [number, number]): number[] {
+    const low = window ? firstAtOrAfter(times, window[0]) : 0
+    const high = window ? firstAtOrAfter(times, window[1]) : times.length
+    return [...evenly(high - low, most)].map((i) => low + i)
 }
 
 // ── rigid transforms ──
@@ -105,13 +152,14 @@ class Tf {
     #neighbors = new Map<string, Set<string>>()
     #times = new Map<string, Float64Array>()
 
-    static async load(source: Source): Promise<Tf> {
+    /** `window`: /tf from those seconds only (/tf_static holds for the whole recording) */
+    static async load(source: Source, window?: [number, number]): Promise<Tf> {
         const tf = new Tf()
         for (const meta of source.streams.filter((s) => s.kind === "tf" && s.count > 0)) {
             try {
                 const isStatic = /static/i.test(meta.name)
                 const { times } = await source.index(meta.name)
-                for (const i of evenly(times.length, isStatic ? 1000 : MAX_TF_MESSAGES)) {
+                for (const i of isStatic ? evenly(times.length, 1000) : spread(times, MAX_TF_MESSAGES, window)) {
                     const message = decodeObject(meta, await source.read(meta.name, i))
                     for (const transform of (message?.transforms ?? []) as Any[]) {
                         const parent = frameName(transform?.header?.frame_id)
@@ -253,6 +301,39 @@ function transformed(points: Float32Array, rigid: Rigid): Float32Array {
     return out
 }
 
+/**
+ * The foot of a scan: the point of it nearest the median of them all, at the height its lowest tenth reaches (the
+ * floor, for most). A point that is there: the mean of two walls far apart is a place with nothing around it
+ */
+function foot(points: Float32Array): Vec3 {
+    const n = points.length / 3
+    const sorted = (k: number) => Float32Array.from({ length: n }, (_, i) => points[i * 3 + k]).sort()
+    const [x, y] = [sorted(0)[(n - 1) >> 1], sorted(1)[(n - 1) >> 1]]
+    const off = (i: number) => Math.hypot(points[i * 3] - x, points[i * 3 + 1] - y)
+    let nearest = 0
+    for (let i = 1; i < n; i++) {
+        nearest = off(i) < off(nearest) ? i : nearest
+    }
+    return [points[nearest * 3], points[nearest * 3 + 1], sorted(2)[Math.floor(n / 10)]]
+}
+
+/**
+ * How far from the robot a cut's lidar reaches, metres: a Go2's own scans end within five. What lies further off is a
+ * cloud in another frame than the path's, or the rest of a map its stream has collected (a mapper's global_map)
+ */
+export const CUT_REACH = 20
+
+/** the points within `reach` of `centre` */
+function within(points: Float32Array, centre: Vec3, reach: number): Float32Array {
+    const out: number[] = []
+    for (let i = 0; i < points.length; i += 3) {
+        if (Math.hypot(points[i] - centre[0], points[i + 1] - centre[1], points[i + 2] - centre[2]) <= reach) {
+            out.push(points[i], points[i + 1], points[i + 2])
+        }
+    }
+    return Float32Array.from(out)
+}
+
 /** One point per voxel (the first in it); `into` keeps a running map across scans. */
 function voxelized(points: Float32Array, size: number, into = new Map<string, Vec3>()): Map<string, Vec3> {
     for (let i = 0; i < points.length; i += 3) {
@@ -279,9 +360,9 @@ function band(points: Float32Array, low: number, high: number): Float32Array {
 }
 
 /** coarser voxels until it fits */
-function fit(points: Float32Array, most: number): Float32Array {
+function fit(points: Float32Array, most: number, voxel = PREVIEW_MAP_VOXEL): Float32Array {
     const n = points.length / 3
-    return n <= most ? points : flat(voxelized(points, PREVIEW_MAP_VOXEL * Math.sqrt(n / most)))
+    return n <= most ? points : flat(voxelized(points, voxel * Math.sqrt(n / most)))
 }
 
 function base64(bytes: Uint8Array): string {
@@ -292,13 +373,19 @@ function base64(bytes: Uint8Array): string {
     return btoa(text)
 }
 
-/** little-endian int16 triplets of PREVIEW_SCALE around origin */
-function pack(points: Float32Array, origin: number[]): string {
+/** little-endian int16 triplets of `scale` around origin */
+function pack(points: Float32Array, origin: number[], scale = PREVIEW_SCALE): string {
     const out = new Int16Array(points.length)
     for (let i = 0; i < points.length; i++) {
-        out[i] = Math.max(-32767, Math.min(32767, Math.round((points[i] - origin[i % 3]) / PREVIEW_SCALE)))
+        out[i] = Math.max(-32767, Math.min(32767, Math.round((points[i] - origin[i % 3]) / scale)))
     }
     return base64(new Uint8Array(out.buffer))
+}
+
+/** at most `most` points, every k-th: a scan keeps the pattern of its sweep, where coarser voxels would draw a lattice */
+function thinned(points: Float32Array, most: number): Float32Array {
+    const step = Math.ceil(points.length / 3 / most)
+    return step <= 1 ? points : points.filter((_, i) => Math.floor(i / 3) % step === 0)
 }
 
 // ── streams ──
@@ -313,19 +400,22 @@ function pick(source: Source, test: (meta: StreamMeta) => boolean, prefer: strin
     return found[0] ?? null
 }
 
+/** A camera message as the Replayer reads one: a .db's lz4 framing is undone first, and a ROS Image whose encoding
+ * names a picture format (a camera that publishes its jpegs as Images) is that picture, not raw pixels. */
 function decodedImage(meta: StreamMeta, raw: Uint8Array): DecodedImage {
-    const image = meta.encoding === "cdr"
+    const read = meta.encoding === "cdr"
         ? decodeCdrImage(meta.schemaName ?? "", meta.schemaText ?? "", raw)
         : /Compressed/.test(meta.type)
-        ? decodeLcmCompressedImage(raw)
-        : decodeLcmImage(raw)
+        ? decodeLcmCompressedImage(unwrapBlob(raw))
+        : decodeLcmImage(unwrapBlob(raw))
+    const image = { ...read, compressed: read.compressed || /^(jpe?g|png|webp)$/i.test(read.encoding) }
     return image.compressed && !image.width ? { ...image, ...compressedSize(image.data) } : image
 }
 
-async function jpegOf(image: DecodedImage, folder: string, n: number): Promise<string | null> {
+async function jpegOf(image: DecodedImage, folder: string, n: number, width = WIDTH): Promise<string | null> {
     try {
         const out = join(folder, `${n}.jpg`)
-        await writeFrame(image, out)
+        await writeFrame(image, out, width)
         return base64(await Deno.readFile(out))
     } catch {
         return null
@@ -334,8 +424,19 @@ async function jpegOf(image: DecodedImage, folder: string, n: number): Promise<s
 
 const round = (value: number, digits: number) => Math.round(value * 10 ** digits) / 10 ** digits
 
-/** `dimos-spatial-preview-v2` for a recording, or null when it has no LiDAR, camera or poses. */
-export async function buildPreview(path: string): Promise<Record<string, unknown> | null> {
+/** `dimos-spatial-preview-v2` for a recording (`options`: for some of its seconds), or null when it has no LiDAR,
+ * camera or poses there. */
+export async function buildPreview(
+    path: string,
+    {
+        window,
+        frames: most = PREVIEW_FRAMES,
+        camera: pictures = true,
+        maxBytes = PREVIEW_MAX_BYTES,
+        voxel: asked,
+    }: PreviewOptions = {},
+): Promise<Record<string, unknown> | null> {
+    const voxel = asked ?? PREVIEW_MAP_VOXEL
     const source = await openSource(path)
     try {
         const lidar = pick(source, (s) => s.kind === "cloud", "lidar")
@@ -348,7 +449,7 @@ export async function buildPreview(path: string): Promise<Record<string, unknown
         const joy = pick(source, (s) => /(^|\.)Joy$/.test(s.type), "joy")
         let tf: Tf | null = null
         try {
-            tf = await Tf.load(source)
+            tf = await Tf.load(source, window)
         } catch {
             tf = null
         }
@@ -359,13 +460,15 @@ export async function buildPreview(path: string): Promise<Record<string, unknown
         if (odom) {
             try {
                 const { times } = await source.index(odom.name)
-                for (const i of evenly(times.length, MAX_POSES)) {
+                for (const i of spread(times, MAX_POSES, window)) {
                     const message = decodeObject(odom, await source.read(odom.name, i))
                     const pose = message?.pose?.pose ?? message?.pose ?? message
                     const [x, y, z] = [Number(pose?.position?.x), Number(pose?.position?.y), Number(pose?.position?.z)]
-                    if ([x, y, z].every(Number.isFinite)) {
+                    const own = frameName(message?.header?.frame_id)
+                    // a cut counts its places from its first pose: one in another frame says nothing about them
+                    if ([x, y, z].every(Number.isFinite) && !(window && poses.length && own !== frame)) {
                         poses.push([times[i], { x, y, z, yaw: yawOf(pose?.orientation) }])
-                        frame ||= frameName(message?.header?.frame_id)
+                        frame ||= own
                     }
                     if (i % 500 === 0) {
                         await breathe()
@@ -385,18 +488,34 @@ export async function buildPreview(path: string): Promise<Record<string, unknown
         }
         // scans go in the path's frame, so the path lines up with the map
         const frames = frame ? [frame] : WORLD_FRAMES
+        // a cut's places count from the robot's first pose in it (with no poses: from its first scan)
+        let from: Vec3 | null = null
+        if (window && poses.length) {
+            const { x, y, z } = poses[0][1]
+            from = [x, y, z]
+            poses = poses.map(([t, p]) => [t, { ...p, x: p.x - x, y: p.y - y, z: p.z - z }])
+        }
+        // where the robot is at a moment of a cut, in the cut's places: at its last pose by then (its first, before
+        // that). Without poses the robot is taken to stand where the cut counts from: its first scan's foot, or sensor
+        const poseTimes = Float64Array.from(poses, ([t]) => t)
+        const robotAt = (time: number): Vec3 => {
+            const { x, y, z } = poses[Math.max(0, atOrBefore(poseTimes, time))]?.[1] ?? { x: 0, y: 0, z: 0 }
+            return [x, y, z]
+        }
 
         const ends: number[] = []
         const scans: [number, Float32Array][] = []
         let world: Map<string, Vec3> | null = null
+        /** a cut's scan was left out, all of it: out of the robot's reach, or in a frame tf can't place on its path */
+        let offPath = false
         if (lidar) {
             try {
                 const { times } = await source.index(lidar.name)
                 if (times.length) {
                     ends.push(times[0], times[times.length - 1])
                 }
-                const shown = evenly(times.length, PREVIEW_FRAMES)
-                const merged = [...new Set([...shown, ...evenly(times.length, PREVIEW_MAP_SCANS)])].sort((a, b) =>
+                const shown = new Set(spread(times, most, window))
+                const merged = [...new Set([...shown, ...spread(times, PREVIEW_MAP_SCANS, window)])].sort((a, b) =>
                     a - b
                 )
                 for (const i of merged) {
@@ -413,10 +532,26 @@ export async function buildPreview(path: string): Promise<Record<string, unknown
                             if (placed) {
                                 points = transformed(points, placed)
                             } else if (!WORLD_FRAMES.includes(cloudFrame)) {
-                                continue // a sensor-frame scan tf can't place
+                                // a sensor-frame scan tf can't place: left out, and a cut with a path says so. A cut
+                                // without poses needs none to show it as it is, with the sensor at zero
+                                if (!window || poses.length) {
+                                    offPath = Boolean(window)
+                                    continue
+                                }
+                                from ??= [0, 0, 0]
                             }
                         }
-                        const voxels = voxelized(points, PREVIEW_MAP_VOXEL)
+                        if (window) {
+                            // moved before it is cut into voxels: the voxels are the cut's own too. Then the one rule
+                            // for every point of a cut, whatever frame or stream it is from: within reach of the robot
+                            const start: Vec3 = from ??= foot(points)
+                            points = within(points.map((v, k) => v - start[k % 3]), robotAt(times[i]), CUT_REACH)
+                            if (!points.length) {
+                                offPath = true
+                                continue
+                            }
+                        }
+                        const voxels = voxelized(points, voxel)
                         if (shown.has(i)) {
                             scans.push([times[i], flat(voxels)])
                         }
@@ -439,7 +574,7 @@ export async function buildPreview(path: string): Promise<Record<string, unknown
         if (joy) {
             try {
                 const { times } = await source.index(joy.name)
-                for (const i of evenly(times.length, PREVIEW_JOY_SAMPLES)) {
+                for (const i of spread(times, PREVIEW_JOY_SAMPLES, window)) {
                     const message = decodeObject(joy, await source.read(joy.name, i))
                     if (message) {
                         sticks.push([
@@ -455,14 +590,21 @@ export async function buildPreview(path: string): Promise<Record<string, unknown
         }
 
         const shots: [number, string][] = []
-        if (camera && ffmpeg()) {
+        const full = pictures === "full"
+        if (camera && pictures && (full || ffmpeg())) {
             const folder = await Deno.makeTempDir({ prefix: "dim-recordings-preview-" })
             try {
                 const { times } = await source.index(camera.name)
                 let n = 0
-                for (const i of [...evenly(times.length, PREVIEW_FRAMES)].sort((a, b) => a - b)) {
+                for (const i of spread(times, most, window)) {
                     try {
-                        const jpeg = await jpegOf(decodedImage(camera, await source.read(camera.name, i)), folder, n++)
+                        const image = decodedImage(camera, await source.read(camera.name, i))
+                        // full: a jpeg stream's picture stays the bytes that were recorded; anything else is encoded
+                        const jpeg = full && image.compressed && image.data[0] === 0xff && image.data[1] === 0xd8
+                            ? base64(image.data)
+                            : ffmpeg()
+                            ? await jpegOf(image, folder, n++, full && image.width ? image.width : WIDTH)
+                            : null
                         if (jpeg) {
                             shots.push([times[i], jpeg])
                         }
@@ -483,20 +625,25 @@ export async function buildPreview(path: string): Promise<Record<string, unknown
         if (shots.length) {
             ends.push(shots[0][0], shots[shots.length - 1][0])
         }
-        if (!ends.length) {
+        if (!ends.length || (window && !poses.length && !scans.length && !shots.length && !offPath)) {
             return null
         }
 
         const heights = poses.map(([, p]) => p.z).sort((a, b) => a - b)
         const z = heights.length ? (heights[(heights.length - 1) >> 1] + heights[heights.length >> 1]) / 2 : 0
         const [low, high] = [z + PREVIEW_BAND[0], z + PREVIEW_BAND[1]]
-        const map = world ? fit(band(flat(world), low, high), PREVIEW_MAP_POINTS) : null
-        const fittedScans = scans.map(([t, points]): [number, Float32Array] => [
-            t,
-            fit(band(points, low, high), PREVIEW_SCAN_POINTS),
-        ])
+        // asked for voxels: a point at the centre of its voxel can't be rounded (PREVIEW_SCALE) into the one next door
+        const placed = (points: Float32Array) =>
+            asked ? points.map((v) => (Math.floor(v / asked) + 0.5) * asked) : points
+        const map = world
+            ? placed(fit(band(flat(world), low, high), PREVIEW_MAP_POINTS * (PREVIEW_MAP_VOXEL / voxel) ** 2, voxel))
+            : null
+        const fittedScans = scans.map(([t, points]): [number, Float32Array] => {
+            const inBand = band(points, low, high)
+            return [t, asked ? placed(thinned(inBand, PREVIEW_SCAN_POINTS)) : fit(inBand, PREVIEW_SCAN_POINTS)]
+        })
 
-        const t0 = Math.min(...ends), t1 = Math.max(...ends)
+        const [t0, t1] = window ?? [Math.min(...ends), Math.max(...ends)]
         const trajectory = [...evenly(poses.length, 3000)].sort((a, b) => a - b).map((i) => {
             const [t, p] = poses[i]
             return [t - t0, p.x, p.y, p.z, p.yaw].map((v) => round(v, 3))
@@ -508,7 +655,14 @@ export async function buildPreview(path: string): Promise<Record<string, unknown
             extent = [[0, 0, z]]
         }
         const axis = (k: number) => extent.map((p) => p[k])
-        const origin = [0, 1, 2].map((k) => round(axis(k).reduce((a, b) => a + b, 0) / extent.length, 2))
+        // asked for voxels: points are stored in half voxels from an origin on that lattice, which is exactly where a
+        // voxel's centre is (in PREVIEW_SCALE steps a 5 cm voxel's centre lands a centimetre off, to one side and
+        // then the other, and cubes drawn there gap and overlap in turn)
+        const scale = asked ? asked / 2 : PREVIEW_SCALE
+        const origin = [0, 1, 2].map((k) => {
+            const middle = axis(k).reduce((a, b) => a + b, 0) / extent.length
+            return asked ? round(Math.round(middle / scale) * scale, 4) : round(middle, 2)
+        })
         const bounds = [
             [0, 1, 2].map((k) => round(axis(k).reduce((a, b) => Math.min(a, b)), 2)),
             [0, 1, 2].map((k) => round(axis(k).reduce((a, b) => Math.max(a, b)), 2)),
@@ -528,19 +682,23 @@ export async function buildPreview(path: string): Promise<Record<string, unknown
             format: PREVIEW_FORMAT,
             duration_s: round(t1 - t0, 3),
             origin,
-            scale: PREVIEW_SCALE,
+            scale,
+            ...(asked ? { voxel: asked } : {}),
             bounds,
             streams,
             trajectory,
-            map: map ? pack(map, origin) : "",
-            scans: fittedScans.map(([t, points]) => ({ t: round(t - t0, 3), points: pack(points, origin) })),
+            map: map ? pack(map, origin, scale) : "",
+            scans: fittedScans.map(([t, points]) => ({ t: round(t - t0, 3), points: pack(points, origin, scale) })),
             camera: shots.map(([t, jpeg]) => ({ t: round(t - t0, 3), jpeg })),
             thumb: shots.length ? shots.length >> 1 : null,
             joy: sticks.map(([t, axes, buttons]) => [round(t - t0, 3), axes, buttons]),
+            // a cut whose lidar is all left out (out of the robot's reach, or in a frame tf can't place on its path)
+            // says so, and so does one that holds nothing else
+            ...(offPath && !world && (poses.length || !shots.length) ? { lidar_off_path: true } : {}),
         }
         // over the server's cap: thin the thumbnails, then the scans, then the joystick
         for (const field of ["camera", "scans", "joy"]) {
-            while (new TextEncoder().encode(JSON.stringify(doc)).length > PREVIEW_MAX_BYTES && doc[field].length) {
+            while (new TextEncoder().encode(JSON.stringify(doc)).length > maxBytes && doc[field].length) {
                 doc[field] = doc[field].filter((_: unknown, i: number) => i % 2 === 0).slice(0, -1)
                 if (field === "camera") {
                     doc.thumb = doc.camera.length ? doc.camera.length >> 1 : null

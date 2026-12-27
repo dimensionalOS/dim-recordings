@@ -230,28 +230,49 @@ async function finished(call: (args: object) => Promise<{ running: boolean; fail
     throw new Error("index still running")
 }
 
-Deno.test("pictures: a rename during indexing resumes under the new name", async () => {
+Deno.test("pictures: oversized frames keep their ordinals without sending the image", async () => {
+    const frames: [number, string][] = []
+    const { call, close } = await setup(() => ({
+        close() {},
+        request(body: object) {
+            if ("plan" in body) return Promise.resolve({ cached: true, empty: [], progress: [[0, false]] })
+            frames.push(...(body as { frames: [number, string][] }).frames)
+            return Promise.resolve({})
+        },
+    }), { frameBytes: 3 })
+    try {
+        await call({ ticket: (await call()).ticket })
+        await finished(call)
+        assertEquals(frames, range(100, 33, 1).map((ts) => [ts, ""]))
+    } finally {
+        close()
+    }
+})
+
+Deno.test("pictures: a rename after a byte-limited batch resumes under the new name", async () => {
     let cursor = 0
     const { path, dir, call, close } = await setup(() => ({
         close() {},
         async request(body: object) {
             if ("plan" in body) return { cached: true, empty: [], progress: [[cursor, cursor === 33]] }
             if ("frames" in body) {
-                const batch = body as { offset: number; frames: unknown[] }
+                const batch = body as { offset: number; frames: [number, string][]; complete: boolean }
                 assertEquals(batch.offset, cursor)
+                assertEquals(batch.frames[0][0], 100 + cursor)
+                assertEquals(batch.complete, cursor + batch.frames.length === 33)
                 if (!cursor) await Deno.rename(path, join(dir, "renamed.db"))
                 cursor += batch.frames.length
                 return {}
             }
             return { hits: [{ key: (body as { keys: string[] }).keys[0], ts: 100, others: 0 }] }
         },
-    }))
+    }), { flushBytes: 120 }) // 15 pictures of eight base64 bytes each
     try {
         await call({ ticket: (await call()).ticket })
         await finished(call)
         const retry = await call()
         assertEquals(retry.skipped, [])
-        assertEquals(retry.done, 32)
+        assertEquals(retry.done, 15)
         await call({ ticket: retry.ticket })
         await finished(call)
         assertEquals((await call()).hits[0].id, "renamed.db")

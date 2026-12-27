@@ -79,7 +79,8 @@ export function pipe(child: Deno.ChildProcess) {
     return { request, close }
 }
 
-const limits = { reply: 180_000, stop: 3000, idle: 300_000 }
+// Flush at 16 MiB of base64. One last 36 MiB picture can add at most 48 MiB.
+const limits = { reply: 180_000, stop: 3000, idle: 300_000, flushBytes: 16 * 2 ** 20, frameBytes: 36 * 2 ** 20 }
 type Camera = {
     file: FileEntry
     key: string
@@ -144,9 +145,10 @@ class WorkerError extends HttpError {}
 export function pictureRoute(
     library: Library,
     startWorker = worker,
-    timeout = limits,
+    options: Partial<typeof limits> = {},
     decoder = ffmpeg,
 ): Route & { close(): void } {
+    const limit = { ...limits, ...options }
     let session: ReturnType<typeof worker> | undefined
     let timer: ReturnType<typeof setTimeout> | undefined
     let waiting = false, cancelled = false, downloading = false
@@ -168,7 +170,7 @@ export function pictureRoute(
                 timer = setTimeout(() => {
                     expired = true
                     close()
-                }, timeout.reply)
+                }, limit.reply)
             }
             reply = await session.request(body)
         } catch {
@@ -180,7 +182,7 @@ export function pictureRoute(
             waiting = false
             downloading = false
             clearTimeout(timer)
-            if (session) timer = setTimeout(close, timeout.idle)
+            if (session) timer = setTimeout(close, limit.idle)
         }
         if (reply.error && reply.modelReady === false) throw new WorkerError(503, reply.error)
         if (reply.error) throw new HttpError(422, reply.error)
@@ -212,6 +214,7 @@ export function pictureRoute(
                 for (let offset = cursor; offset < positions.length;) {
                     if (stopping || await identity(file) !== recording) break
                     const frames = []
+                    let bytes = 0
                     for (const i of positions.slice(offset, offset + 32)) {
                         if (stopping) return
                         let data = ""
@@ -220,7 +223,12 @@ export function pictureRoute(
                                 ? await video.frameAt(i)
                                 : decodeImage(meta, await source.read(stream, i))
                             if (!image) throw new Error("no decodable pictures")
-                            data = Buffer.from((await encodeImage(image)).data).toString("base64")
+                            if (image.data.byteLength > limit.frameBytes) throw new Error("picture too large to index")
+                            const encoded = (await encodeImage(image)).data
+                            if (encoded.byteLength > limit.frameBytes) throw new Error("picture too large to index")
+                            data = Buffer.from(encoded.buffer, encoded.byteOffset, encoded.byteLength).toString(
+                                "base64",
+                            )
                         } catch (error) {
                             if (error instanceof Deno.errors.NotFound || (error instanceof HttpError && !decoder())) {
                                 throw error
@@ -229,6 +237,8 @@ export function pictureRoute(
                             decodeErrors.set(key, reason(error))
                         }
                         frames.push([times[i], data])
+                        bytes += data.length
+                        if (bytes >= limit.flushBytes) break
                     }
                     if (stopping || await identity(file) !== recording) break
                     await ask({ key, offset, frames, complete: offset + frames.length === positions.length })
@@ -389,7 +399,7 @@ export function pictureRoute(
                 if (waiting) {
                     cancelled = true
                     clearTimeout(timer)
-                    timer = setTimeout(close, timeout.stop)
+                    timer = setTimeout(close, limit.stop)
                 }
             }
             if (args.action === "stop" || args.action === "status" || running) return progress()

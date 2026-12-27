@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import process from "node:process"
 import { defineConfig, type Plugin } from "vite"
+import { clipPlayer } from "./share/vite_plugin.ts"
 
 const config = JSON.parse(readFileSync(new URL("./deno.json", import.meta.url), "utf8"))
 
@@ -34,7 +35,8 @@ function httpsFromVendor(): Plugin {
 const desktop = process.env.DESKTOP ?? "http://127.0.0.1:8787"
 export default defineConfig({
     base: "./",
-    plugins: [httpsFromVendor(), react()],
+    // clipPlayer: share/player.html, the one-file page a shared clip opens with (share/vite_plugin.ts)
+    plugins: [httpsFromVendor(), react(), clipPlayer()],
     // theme-test.html: every themed view with sample data, for theme screenshots (docs/theme-inventory.md)
     build: { rollupOptions: { input: { main: "index.html", themeTest: "theme-test.html" } } },
     server: {

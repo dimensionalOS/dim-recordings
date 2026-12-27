@@ -1,0 +1,442 @@
+/* The page of a shared clip. Colours and fonts are dimos-react's Portal (dark) and Research (light) tokens, written out
+   because the file has to stand alone; the fonts fall back to the system's (none is embedded). The 3D stage stays dark
+   in both: the inspector's point colours are made for it. Which of the two: html[data-look], set by the page's first
+   script (player.html) from the viewer's system, or from what a page showing the file inside itself asks for. */
+:root {
+    color-scheme: dark;
+    --page: #05070d;
+    --panel: #0a0d14;
+    --fg: #e6eaf2;
+    --muted: #848b9b;
+    --accent: #7cc8ec;
+    --on-accent: #05070d;
+    --line: rgba(255, 255, 255, 0.1);
+    --line-strong: rgba(255, 255, 255, 0.22);
+    --hover: rgba(255, 255, 255, 0.06);
+    --radius: 0px;
+    --body: "Inter", ui-sans-serif, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    --stage: #070a12;
+    --stage-fg: #e6eaf2;
+    --stage-muted: rgba(214, 222, 252, 0.62);
+    --stage-glass: rgba(7, 10, 18, 0.72);
+}
+:root[data-look="light"] {
+    color-scheme: light;
+    --page: #f2f1ee;
+    --panel: #ffffff;
+    --fg: #1a1a1a;
+    --muted: #474747;
+    --accent: #1b3aff;
+    --on-accent: #ffffff;
+    --line: #d6d6d6;
+    --line-strong: #adadad;
+    --hover: rgba(26, 26, 26, 0.05);
+    --radius: 4px;
+    --body: "Switzer", "Inter", -apple-system, "Segoe UI", Roboto, sans-serif;
+    --mono: "DM Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+* {
+    box-sizing: border-box;
+}
+[hidden] {
+    display: none !important;
+}
+html,
+body {
+    height: 100%;
+    margin: 0;
+}
+body {
+    background: var(--page);
+    color: var(--fg);
+    font: 14px/1.45 var(--body);
+    -webkit-font-smoothing: antialiased;
+    overscroll-behavior: none;
+}
+.clip {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    height: 100dvh;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+/* Where scripts don't run, html has no data-look (the page's first script sets it), and the page is the still alone.
+   So it is where they run but the player can't draw (no WebGL): player.js then gives html data-still. */
+.clip-still {
+    display: none;
+}
+html:not([data-look]) .clip,
+html[data-still] .clip {
+    display: none;
+}
+html:not([data-look]) .clip-still,
+html[data-still] .clip-still {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    min-height: 100%;
+    padding: 20px;
+    text-align: center;
+}
+.clip-still h1 {
+    margin: 0;
+    font-size: 22px;
+    line-height: 1.25;
+}
+.clip-still img {
+    /* never taller than leaves room for the line under it */
+    width: auto;
+    height: auto;
+    max-width: min(100%, 1200px);
+    max-height: 70vh;
+    border: 1px solid var(--line);
+}
+.clip-still p {
+    max-width: 62ch;
+    margin: 0;
+    color: var(--muted);
+}
+/* the player's reason is short: one line where it fits, two even ones where not */
+html[data-still] .clip-still p {
+    max-width: none;
+    text-wrap: balance;
+}
+/* While the clip is made into a video the stage is drawn at the video's size, frame by frame: this lies over it. */
+.clip-making {
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+    display: grid;
+    place-items: center;
+    background: var(--page);
+    color: var(--fg);
+    font-size: 15px;
+    font-variant-numeric: tabular-nums;
+}
+button,
+input {
+    font: inherit;
+    color: inherit;
+}
+button {
+    min-height: 32px;
+    padding: 0 12px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    background: transparent;
+    cursor: pointer;
+}
+button:hover {
+    background: var(--hover);
+}
+:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.clip-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    flex-wrap: wrap;
+    padding: 8px 14px;
+    border-bottom: 1px solid var(--line);
+    background: var(--panel);
+}
+.clip-brand {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    min-width: 0;
+}
+.clip-mark {
+    font-weight: 700;
+    letter-spacing: 0.02em;
+}
+.clip-title {
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.clip-tools {
+    display: flex;
+    align-items: center;
+    gap: 6px 12px;
+    flex-wrap: wrap;
+}
+.segmented {
+    display: inline-flex;
+}
+.segmented button + button {
+    margin-left: -1px;
+}
+.segmented button[aria-pressed="true"] {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--on-accent);
+}
+.layer-control {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 32px;
+    cursor: pointer;
+    user-select: none;
+}
+.layer-control input {
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    accent-color: var(--accent);
+}
+#clip-about-open[aria-expanded="true"] {
+    background: var(--hover);
+    border-color: var(--accent);
+}
+
+.point-stage {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    background: var(--stage);
+    color: var(--stage-fg);
+}
+.inspector-gl {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    cursor: grab;
+    touch-action: none;
+}
+.inspector-gl:active {
+    cursor: grabbing;
+}
+/* the inspector's joystick overlay and timing report: a clip carries neither (and the inspector unhides the report) */
+.inspector-joy,
+#inspector-timing {
+    display: none !important;
+}
+.viewer-empty {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    text-align: center;
+    color: var(--stage-muted);
+}
+.inspector-camera {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    width: min(40%, 460px);
+    height: auto;
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    border-radius: var(--radius);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+    background: #000;
+    cursor: zoom-in;
+    transition: opacity 0.12s;
+}
+.camera-large .inspector-camera {
+    width: min(72%, 960px);
+    cursor: zoom-out;
+}
+/* a camera frame from over 0.1 s ago (the camera paused) is not this moment: say so, don't pass it off as in step */
+.inspector-camera[data-held] {
+    opacity: 0.35;
+}
+.camera-held {
+    display: none;
+    position: absolute;
+    top: 20px;
+    right: 20px;
+    padding: 2px 8px;
+    background: var(--stage-glass);
+    font: 12px var(--mono);
+}
+.inspector-camera[data-held]:not([hidden]) ~ .camera-held {
+    display: block;
+}
+/* and one from over a second ago is gone (player.js): only the line stays, where it was */
+.camera-gone .inspector-camera {
+    display: none;
+}
+/* what the clip had to leave out: lidar that doesn't fit the robot's path */
+.clip-note {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    max-width: calc(54% - 24px);
+    padding: 4px 10px;
+    background: var(--stage-glass);
+    border-radius: var(--radius);
+    font-size: 12px;
+    pointer-events: none;
+}
+.inspector-odom {
+    position: absolute;
+    left: 12px;
+    bottom: 12px;
+    padding: 4px 10px;
+    background: var(--stage-glass);
+    border-radius: var(--radius);
+    font: 12px var(--mono);
+    white-space: pre;
+    pointer-events: none;
+}
+.inspector-odom:empty {
+    display: none;
+}
+.viewer-hint {
+    position: absolute;
+    right: 12px;
+    bottom: 12px;
+    color: var(--stage-muted);
+    font-size: 12px;
+    pointer-events: none;
+}
+
+.clip-about {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    width: min(360px, calc(100% - 24px));
+    max-height: calc(100% - 24px);
+    overflow: auto;
+    padding: 14px 16px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    background: var(--panel);
+    color: var(--fg);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+.clip-about h2 {
+    margin: 0 0 8px;
+    font-size: 14px;
+}
+.clip-about ul {
+    margin: 0 0 10px;
+    padding: 0;
+    list-style: none;
+}
+.clip-about li {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 4px 0;
+    border-bottom: 1px solid var(--line);
+}
+/* what it is stays on one line; how much of it wraps when it is long (lidar that was left out says why) */
+.clip-about li span:first-child {
+    flex: none;
+}
+.clip-about li span:last-child {
+    font-family: var(--mono);
+    text-align: right;
+}
+.clip-about p {
+    margin: 8px 0 0;
+    color: var(--muted);
+    font-size: 13px;
+}
+.clip-about a {
+    color: var(--accent);
+}
+
+.timeline {
+    padding: 10px 14px 12px;
+    border-top: 1px solid var(--line);
+    background: var(--panel);
+}
+.timeline-top {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+}
+.timeline-play {
+    min-width: 76px;
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--on-accent);
+    font-weight: 600;
+}
+.timeline-play:hover {
+    background: var(--accent);
+    filter: brightness(1.08);
+}
+.timeline output {
+    font: 15px var(--mono);
+    font-variant-numeric: tabular-nums;
+}
+.mut {
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+}
+.timeline input[type="range"] {
+    display: block;
+    width: 100%;
+    height: 28px;
+    margin: 6px 0 0;
+    accent-color: var(--accent);
+    cursor: pointer;
+}
+
+@media (max-width: 640px) {
+    .clip-head {
+        padding: 6px 10px;
+    }
+    .clip-title,
+    .viewer-hint {
+        display: none;
+    }
+    /* a title the sender typed is what they wanted to say: it stays, on as many lines as it needs */
+    .clip-title--typed {
+        display: block;
+        white-space: normal;
+    }
+    .inspector-camera {
+        top: 8px;
+        right: 8px;
+        width: 46%;
+    }
+    .camera-large .inspector-camera {
+        width: calc(100% - 16px);
+    }
+    .inspector-odom {
+        left: 8px;
+        bottom: 8px;
+        font-size: 11px;
+    }
+    .clip-note {
+        top: 8px;
+        left: 8px;
+    }
+    .timeline {
+        padding: 8px 10px 10px;
+    }
+    .timeline input[type="range"] {
+        height: 36px;
+    }
+    /* what the clip holds, next to the time: two short lines instead of one cut off */
+    .mut {
+        white-space: normal;
+        font-size: 12px;
+        line-height: 1.25;
+    }
+    button {
+        min-height: 36px;
+    }
+}

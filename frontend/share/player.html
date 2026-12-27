@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<!-- A clip of a dimOS recording: the lidar map, the robot on its path and (when it was included) the
+     camera, all inside this one file. It loads nothing from anywhere, so it plays with the network off. -->
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+        <meta name="color-scheme" content="dark light" />
+        <meta name="referrer" content="no-referrer" />
+        <title>Robot clip · dimOS</title>
+        <script>
+            // Light or dark (player.css, html[data-look]): the system of whoever opens the file decides. A page that
+            // shows the file inside itself says which look it has instead: as …#light or …#dark on the file's
+            // address, or by naming the frame dimos-clip-light or dimos-clip-dark where the file has no address
+            // (the Share dialog's preview is the file's text in a frame, and has to look like the app around it
+            // whatever the system is set to).
+            ;(() => {
+                const system = matchMedia("(prefers-color-scheme: light)")
+                const look = () => {
+                    const asked = /^#(dark|light)$/.exec(location.hash) ||
+                        /^dimos-clip-(dark|light)$/.exec(window.name)
+                    const own = system.matches ? "light" : "dark"
+                    document.documentElement.dataset.look = asked ? asked[1] : own
+                }
+                look()
+                addEventListener("hashchange", look)
+                system.addEventListener?.("change", look)
+            })()
+        </script>
+        <style>
+            /*clip-style*/
+        </style>
+    </head>
+    <body>
+        <!-- the ids and classes are the ones the cloud console's recording inspector looks for (inspector.js) -->
+        <!-- Where scripts don't run (an iPhone's preview of a file somebody sent) this is all there is to see: the
+             sender's title if they gave one, a picture of the clip from above and how to play it. The picture and
+             the title are put in when the clip is (backend/share/clip.ts), and a clip of a camera alone gets a line
+             that says it has no map instead; the script above hides this block. -->
+        <div class="clip-still">
+            <h1 id="clip-still-title" hidden></h1>
+            <img id="clip-still-picture" alt="The path the robot took, from above, over its map if the clip has one" />
+            <p id="clip-still-line">
+                A 3D clip of a robot, recorded with dimOS. This viewer shows only a picture of it. To play it and look
+                around, open the file in a browser on a computer.
+            </p>
+        </div>
+        <main id="recording-dialog" class="clip">
+            <header class="clip-head">
+                <div class="clip-brand">
+                    <span class="clip-mark">dimOS</span>
+                    <span class="clip-title">Robot clip</span>
+                </div>
+                <div class="clip-tools">
+                    <div class="segmented" role="group" aria-label="View">
+                        <button type="button" data-view="orbit" aria-pressed="true">3D</button>
+                        <button type="button" data-view="top" aria-pressed="false">Top</button>
+                    </div>
+                    <label class="layer-control"><input type="checkbox" id="follow-robot" checked /> Follow</label>
+                    <label class="layer-control"><input type="checkbox" id="show-points" checked /> Lidar</label>
+                    <label class="layer-control"><input type="checkbox" id="show-trajectory" checked /> Path</label>
+                    <button type="button" id="clip-about-open" aria-expanded="false" aria-controls="clip-about">
+                        In this file
+                    </button>
+                </div>
+            </header>
+            <div class="point-stage">
+                <div class="viewer-empty" id="viewer-empty">This page needs JavaScript to play the clip.</div>
+                <img id="inspector-camera" class="inspector-camera" alt="The robot's camera at this moment" hidden />
+                <span class="camera-held">no camera frame at this moment</span>
+                <span id="clip-note" class="clip-note" hidden></span>
+                <div id="inspector-odom" class="inspector-odom"></div>
+                <span class="viewer-hint">Drag to look around · scroll or pinch to zoom</span>
+                <section id="clip-about" class="clip-about" aria-label="What is in this file" hidden>
+                    <h2>In this file</h2>
+                    <ul id="clip-contents"></ul>
+                    <p>
+                        Nothing else is in it: no file names, no dates, no other sensors. The lidar shows what was
+                        within 20 m of the robot, and that can include things it saw before these seconds. It plays
+                        offline.
+                    </p>
+                    <p class="clip-made">
+                        Recorded and shared with dimOS, the operating system for robots:
+                        <a href="https://dimensional.org" rel="noopener noreferrer">dimensional.org</a>
+                    </p>
+                </section>
+            </div>
+            <footer class="timeline">
+                <div class="timeline-top">
+                    <button type="button" id="recording-play" class="timeline-play">Play</button>
+                    <output id="recording-time-label" for="recording-time">00:00.0</output>
+                    <span id="recording-duration" class="mut"></span>
+                </div>
+                <input
+                    type="range"
+                    id="recording-time"
+                    min="0"
+                    max="10"
+                    value="0"
+                    step="0.05"
+                    aria-label="Time"
+                    disabled
+                />
+            </footer>
+            <!-- the inspector's timing report (the console's): a clip has none -->
+            <section id="inspector-timing" hidden>
+                <p id="timing-status"></p>
+                <table id="timing-table" hidden>
+                    <tbody id="timing-rows"></tbody>
+                </table>
+                <p id="timing-limited" hidden></p>
+            </section>
+        </main>
+        <!-- over the whole page while the clip is made into a video for the page that frames it (player.js) -->
+        <div id="clip-making" class="clip-making" role="status" hidden>Making the video…</div>
+        <script type="application/json" id="clip-data">
+            null
+        </script>
+        <!-- the model of the robot the clip is of, when there is one of it (robots/go2.json, a Unitree Go2): the build
+             puts it here, and a clip of any other robot goes out without it (backend/share/clip.ts) -->
+        <script type="application/json" id="clip-robot">
+            null
+        </script>
+        <script>
+            /*clip-player*/
+        </script>
+    </body>
+</html>

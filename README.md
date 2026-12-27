@@ -38,6 +38,9 @@ dimos-desktop install https://github.com/dimensionalOS/dim-recordings
   "changed since" and Re-upload sends it as `name.v2.mcap` (then v3, ...; a `name.v2` goes up as v3) through a symlink
   by that name, leaving the earlier upload. An unchanged one re-uploads from ⋯ after a confirm.
 
+- **Picture search** (`#/pictures`): describe a scene in the library, then click a match to open Replay at that time.
+  Best match uses CLIP on the colour cameras. By time sorts the loaded moments. Similar views are grouped, so the
+  results cannot tell you when something was last seen or whether it was there.
 - **Replayer** (`#/replay/<id>`): [dimos-react](https://github.com/dimensionalOS/dimos-react)'s 3D view (the
   Controller's: 3D with point clouds, poses and the odometry route, camera panels, the tf tree, layers) playing the
   recording, with no drive / WASD / arm controls. Like the Controller it draws the robot from its URDF
@@ -90,12 +93,35 @@ back, with drop-to-latest and thumbnail-while-scrubbing), not an event feed.
 
 ```sh
 deno task test && deno task check     # backend tests (tiny .db/.mcap files made on the fly), dimos.yaml ↔ routes check
-cd frontend && deno task check && deno task build   # deno.json + deno.lock: npm packages in node_modules, dimos-react in vendor/
+(cd frontend && deno install --frozen && deno task build)   # deno.json + deno.lock: npm packages in node_modules, dimos-react in vendor/
 deno run -A backend/main.ts --port 8787 --recordings-dir <dir> --data-dir <dir> [--desktop-url http://127.0.0.1:7341]
 #   no --recordings-dir: it asks --desktop-url's gateway, else ~/recordings (--data-dir's default: ~/.local/share/dim-recordings)
 nix build .#dimosApp                  # what Desktop builds: bin/dimos-app-server
 deno bundle --platform deno --external "node:*" --external ./vendor/zenoh-gateway/zenoh_gateway.js -o server.js backend/main.ts   # the one-file backend the nix build runs
 ```
+
+### Picture search on Linux
+
+Install [Deno 2.6.10](https://deno.com/) and [uv](https://docs.astral.sh/uv/). Install ffmpeg for raw pixels and
+compressed video. On Linux, the installation with the NVIDIA build of PyTorch used 8.6 GB of disk space. Use sibling
+checkouts of dim-recordings and dimos. Update the dimOS checkout to include `mem ask`, run
+`uv sync --package dimos-models --inexact` there and point `DIMOS_PYTHON` at its `.venv/bin/python`. Desktop supplies
+its own interpreter. For a standalone run, start in dim-recordings with
+
+```sh
+(cd ../dimos && uv sync --package dimos-models --inexact) &&
+(cd frontend && deno install --frozen && deno task build) &&
+DIMOS_PYTHON="$PWD/../dimos/.venv/bin/python" deno run -A backend/main.ts --recordings-dir "$HOME/recordings"
+```
+
+Open http://localhost:8787/ on this computer. The first search asks before indexing or downloading CLIP ViT-B/32 (allow
+1.2 GB). Set `DIMOS_CLIP_DIR` to a local model directory for offline use. The app samples the first frame in each half
+second per colour camera, skipping derived embedding streams when the original exists. On recordings without a colour
+stream it tries the remaining cameras. Images stay on the machine. The index in the app data directory
+(`pictures.sqlite`) keeps checkpoints and embeddings even when files leave the library. Only current recordings appear
+in results. Stop gives the worker three seconds to finish a batch. Search again to resume. You can search indexed
+recordings while new ones await indexing. A nonempty SQLite journal can mean an active or unclosed recording. Wait for
+the recorder to close it.
 
 Converting runs dtk at a pinned commit (`DTK_COMMIT` in `backend/recordings/convert.ts`, fetched by deno on first use;
 `DIM_RECORDINGS_DTK="deno run -A <checkout>/main.js"` overrides it); previews need ffmpeg (the nix build brings it).

@@ -1,5 +1,5 @@
 import { createRoot } from "react-dom/client"
-import { AppProvider } from "dimos-react"
+import { AppProvider, chosenTheme, onDesktop } from "dimos-react"
 import { setRenderingDefaults } from "dimos-react/three"
 import { App } from "./App.tsx"
 import "./app.css"
@@ -8,8 +8,15 @@ import "./app.css"
 setRenderingDefaults({ nearShrink: 1.5 })
 
 // Desktop's skin (followed live), the zenoh-gateway data source, toasts and dialogs: dimos-react's AppProvider
-createRoot(document.getElementById("root")!).render(
-    <AppProvider url={false}>
-        <App />
-    </AppProvider>,
-)
+const root = createRoot(document.getElementById("root")!)
+const light = matchMedia("(prefers-color-scheme: light)")
+function render() {
+    const skin = !onDesktop() && !chosenTheme() && light.matches ? "research" : undefined
+    root.render(
+        <AppProvider url={false} theme={{ skin }}>
+            <App />
+        </AppProvider>,
+    )
+}
+render()
+light.addEventListener("change", render)

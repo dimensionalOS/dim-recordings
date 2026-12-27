@@ -1,5 +1,6 @@
 // Hash routes: `#/` the library, `#/transfer` the library with the transfer dialog open (Desktop's "Transfer
 // recordings" notification opens this), `#/replay/<id>` the Replayer, `#/replay-at/<t>/<id>` paused at recording time t.
+import { Pictures } from "./views/Pictures.tsx"
 import { replayHash } from "./replay/link.ts"
 import { lazy, Suspense, useEffect, useState } from "react"
 import { Button, EmptyState, ErrorBoundary } from "dimos-react"
@@ -10,7 +11,7 @@ import { readExtraDirs } from "./extra_dirs.ts"
 // the Replayer (three.js) loads only when a recording is opened in it
 const Replay = lazy(() => import("./views/Replay.tsx").then((module) => ({ default: module.Replay })))
 
-export type Route = { view: "library"; transfer?: boolean } | {
+export type Route = { view: "pictures" } | { view: "library"; transfer?: boolean } | {
     view: "replay"
     id: string
     at?: number
@@ -19,6 +20,7 @@ export type Route = { view: "library"; transfer?: boolean } | {
 export { replayHash }
 
 export function parseRoute(hash: string): Route {
+    if (hash === "#/pictures") return { view: "pictures" }
     if (/^#\/replay-at(?:[/#?]|$)/.test(hash)) {
         const [, , time, encoded = ""] = hash.split("/", 4)
         const at = Number(time)
@@ -45,7 +47,13 @@ export function parseRoute(hash: string): Route {
 }
 
 export function go(route: Route) {
-    location.hash = route.view === "replay" ? replayHash(route.id, route.at) : route.transfer ? "#/transfer" : "#/"
+    location.hash = route.view === "replay"
+        ? replayHash(route.id, route.at)
+        : route.view === "pictures"
+        ? "#/pictures"
+        : route.transfer
+        ? "#/transfer"
+        : "#/"
 }
 
 export function App() {
@@ -88,6 +96,8 @@ export function App() {
                         <Replay id={route.id} at={route.at} />
                     </Suspense>
                 )
+                : route.view === "pictures"
+                ? dirsSent && <Pictures />
                 : <Library transfer={!!route.transfer} />}
         </ErrorBoundary>
     )

@@ -4,6 +4,7 @@ import type { Info, Route } from "./http.ts"
 import { driveRoutes } from "./recordings/drive_routes.ts"
 import { recordingRoutes, type Services } from "./recordings/routes.ts"
 import { replayRoutes } from "./replay/routes.ts"
+import { shareRoutes } from "./share/routes.ts"
 
 export const INFO: Info = {
     title: "Recordings",
@@ -17,5 +18,10 @@ export const INFO: Info = {
 }
 
 export function buildRoutes(services: Services): Route[] {
-    return [...recordingRoutes(services), ...driveRoutes(services), ...replayRoutes(services)]
+    return [
+        ...recordingRoutes(services),
+        ...driveRoutes(services),
+        ...replayRoutes(services),
+        ...shareRoutes(services),
+    ]
 }

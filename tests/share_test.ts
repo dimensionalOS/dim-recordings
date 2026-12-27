@@ -1341,3 +1341,20 @@ Deno.test("the clip page has every element the player looks for, and the player 
         "6318eec2a1b533a5734c26fa001de8155f303d8a258650aeb4397c6ee57fe2ed",
     )
 })
+
+Deno.test("the Share dialog shows the file itself, in the app's look", async () => {
+    const dialog = await Deno.readTextFile(new URL("../frontend/src/share/share_clip.tsx", import.meta.url))
+    // the frame's name is how the page learns the app's look, which the system's setting needn't match
+    assert(dialog.includes("name={`dimos-clip-${look}`}"), "the dialog doesn't say its look")
+    // the preview is the file's own text, as the frame's srcdoc: inside Desktop a blob: frame is blocked (its pages'
+    // frame-src * covers web addresses only), and the dialog would show nothing
+    assert(dialog.includes("srcDoc={file.html}"), "the preview isn't the file's text")
+    assert(!/<iframe[^>]*\ssrc=/.test(dialog), "the preview frames an address")
+    // under its list of what the file holds it says what the lidar holds, as it is; so does the README
+    const readme = await Deno.readTextFile(new URL("../README.md", import.meta.url))
+    assert(unwrapped(dialog).includes(LIDAR_HOLDS) && unwrapped(readme).includes(LIDAR_HOLDS))
+    // and a long line of that list (why the lidar was left out) is shown whole, on a second line, not cut short
+    const css = await Deno.readTextFile(new URL("../frontend/src/share/share_clip.css", import.meta.url))
+    const row = css.match(/\.sc-contents dd \{[^}]*\}/)?.[0] ?? ""
+    assert(row.includes("overflow-wrap: anywhere") && !/nowrap|ellipsis/.test(row), "the list cuts a long value short")
+})

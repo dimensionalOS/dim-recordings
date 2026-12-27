@@ -52,6 +52,12 @@ dimos-desktop install https://github.com/dimensionalOS/dim-recordings
   of every tf message; reading it means decompressing most of a big `.mcap` (36 s for a 1.6 GB zstd one), so it's read
   in the background, and until it gets there a jump sends the tf of the moment before and then the whole tree. The
   background work (that index, the scrubbing thumbnails) only runs while no page is playing or scrubbing.
+- **Share clip** (the Replayer's top bar, `backend/share/`, `frontend/share/`): ten seconds from the playhead (or 5,
+  or 20) as one HTML file that plays offline in any browser, and as an MP4. The file holds the lidar map of those
+  seconds, each scan, the robot on its path and, only when turned on, the camera's pictures; the dialog plays it and
+  lists what is in it before it is saved. Places count from where the clip starts, so the file doesn't say where on its
+  map the robot was. The lidar shows what was within 20 m of the robot, and that can include things it saw before these
+  seconds. `scripts/share_clip.ts` writes the same file from the command line.
 
 Each of these is an HTTP endpoint (`backend/recordings/routes.ts`, `backend/replay/routes.ts`, listed in dimos.yaml's
 `provides:`), so Desktop's agent can do anything the page does.

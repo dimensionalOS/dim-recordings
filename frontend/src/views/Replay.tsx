@@ -46,6 +46,7 @@ import { useRecordingUrdf } from "../replay/use_urdf.ts"
 import { UrdfRobot } from "../replay/urdf_robot.tsx"
 import { descriptionStream } from "../replay/urdf_streams.ts"
 import { DEFAULT_SIM, defaultSim, type SimSettings, SimWorld, useRecordingScene } from "../replay/sim_world.tsx"
+import { ShareClip } from "../share/share_clip.tsx"
 
 export function Replay({ id }: { id: string }) {
     const [overview, setOverview] = useState<Overview | null>(null)
@@ -270,6 +271,7 @@ function ReplayView({ overview, source, onReload }: {
                             onClick={() => go({ view: "library" })}
                         />
                         <Text mono className="rp-title" title={overview.name}>{overview.name}</Text>
+                        <ShareClip overview={overview} source={source} />
                     </>
                 }
                 right={has3d && (

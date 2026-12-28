@@ -1,0 +1,112 @@
+/* Replayer → Share clip (share_clip.tsx): the file itself on the left, what goes into it on the right. */
+/* over the Replayer's camera panels: a floating panel is above a dialog's backdrop (1000 against 900) */
+.dr-scrim:has(.sc-dialog) {
+    z-index: 2000;
+}
+/* as tall as the window lets it be: the side lists everything that goes into the file, and in a laptop window it
+   should all be in sight without scrolling */
+.dr-modal.sc-dialog {
+    height: min(860px, calc(100vh - 32px));
+}
+.sc-dialog .dr-modal-body {
+    padding: 12px;
+}
+.sc-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 320px;
+    gap: 14px;
+    flex: 1;
+    min-height: 0;
+}
+.sc-preview {
+    position: relative;
+    min-height: 320px;
+    border: 1px solid var(--dimos-desktop--line--normal);
+    border-radius: var(--dimos-desktop--effect--radius-sm);
+    background: var(--dimos-desktop--view--bg);
+    overflow: hidden;
+}
+.sc-frame {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border: 0;
+}
+.sc-wait,
+.sc-error {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    height: max-content;
+    width: max-content;
+    max-width: calc(100% - 32px);
+}
+.sc-wait {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.sc-side {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-height: 0;
+    overflow: auto;
+}
+.sc-camera {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.sc-contents {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 12px;
+    border-top: 1px solid var(--dimos-desktop--line--hair);
+}
+.sc-heading {
+    font-weight: 600;
+}
+.sc-contents dl {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    margin: 0;
+}
+.sc-contents dl > div {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+}
+.sc-contents dt {
+    flex: none;
+    color: var(--dimos-desktop--primary--fg--muted);
+}
+/* a long value takes another line, as in the clip's own list: a title, or why its lidar was left out */
+.sc-contents dd {
+    min-width: 0;
+    margin: 0;
+    font-family: var(--dimos-desktop--font--mono);
+    font-size: 12px;
+    text-align: right;
+    overflow-wrap: anywhere;
+}
+/* a narrow window: the file on top, the rest under it */
+@media (max-width: 760px) {
+    .sc-body {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: minmax(240px, 46vh) auto;
+        overflow: auto;
+    }
+    .sc-side {
+        overflow: visible;
+    }
+    /* three buttons don't fit side by side: Save file takes a row of its own */
+    .sc-dialog .dr-modal-foot {
+        flex-wrap: wrap;
+    }
+    .sc-dialog .dr-modal-foot > * {
+        flex: 1 1 auto;
+    }
+}

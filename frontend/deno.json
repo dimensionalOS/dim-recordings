@@ -14,7 +14,8 @@
             "dist",
             "node_modules",
             "vendor",
-            "src/dim-app"
+            "src/dim-app",
+            "share/inspector.js"
         ]
     },
     "lint": {
@@ -22,7 +23,8 @@
             "dist",
             "node_modules",
             "vendor",
-            "src/dim-app"
+            "src/dim-app",
+            "share/inspector.js"
         ]
     },
     "imports": {

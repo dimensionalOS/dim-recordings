@@ -325,9 +325,9 @@ async function run(args: string[], input: Uint8Array): Promise<void> {
     }
 }
 
-/** One frame → a WIDTH-wide jpeg at `out`. */
-export async function writeFrame(image: DecodedImage, out: string) {
-    const scale = ["-vf", `scale=${WIDTH}:-2:flags=area`, "-frames:v", "1", "-q:v", "6", "-y", out]
+/** One frame → a `width`-wide jpeg at `out`. */
+export async function writeFrame(image: DecodedImage, out: string, width = WIDTH) {
+    const scale = ["-vf", `scale=${width}:-2:flags=area`, "-frames:v", "1", "-q:v", "6", "-y", out]
     const quiet = ["-hide_banner", "-loglevel", "error"]
     if (image.compressed) {
         await run([...quiet, "-f", "image2pipe", "-i", "pipe:0", ...scale], image.data)

@@ -1338,7 +1338,7 @@ Deno.test("the clip page has every element the player looks for, and the player 
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(player))
     assertEquals(
         [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join(""),
-        "6318eec2a1b533a5734c26fa001de8155f303d8a258650aeb4397c6ee57fe2ed",
+        "668dbd8bb4f1e05606a6ee70c7b9f999818b55b3ddaacf23d703176e828e222a",
     )
 })
 

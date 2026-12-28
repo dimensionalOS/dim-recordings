@@ -424,7 +424,8 @@ class Inspector {
 
   view(kind) {
     document.querySelectorAll("[data-view]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.view === kind)));
-    this.follow(true);
+    // a page without a Follow switch (the console's dialog) has these two buttons for it: there, Top is the whole map
+    this.follow(kind !== "top" || !!$("#follow-robot"));
     if (this.follows) {
       // around the robot: from behind and to its right, so it walks up and to the left, clear of the camera's
       // picture (top right); or from straight above it. A narrow stage stands further back to keep the robot's
@@ -631,6 +632,9 @@ document.addEventListener("dimos:inspect", async (event) => {
     document.dispatchEvent(new CustomEvent("dimos:inspected", { detail: inspector }));
   } catch (error) {
     if (id !== request) return;
+    // also for a preview that broke while its scene was built: that scene is gone, and the stage says why
+    inspector?.clear();
+    $("#viewer-empty").hidden = false;
     $("#viewer-empty").textContent = error.message;
     // for a page that has something else to show then (the recordings app's clip page: a picture of the clip)
     document.dispatchEvent(new CustomEvent("dimos:inspect-failed", { detail: error }));
@@ -646,6 +650,8 @@ dialog?.addEventListener("close", () => {
   $("#timing-rows").replaceChildren();
   $("#timing-limited").hidden = true;
   $("#recording-dialog .point-stage")?.classList.remove("v2");
+  // the layer switches a preview hid are console.js's Canvas viewer's too: the next recording may be one of its own
+  ["#show-points", "#show-trajectory"].forEach((s) => $(s)?.closest("label")?.removeAttribute("hidden"));
   if ($("#inspector-trim")) $("#inspector-trim").hidden = true;
   $("#trim-band").hidden = true;
 });

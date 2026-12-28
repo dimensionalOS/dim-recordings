@@ -280,7 +280,29 @@ async function call<T>(
 
 const enc = encodeURIComponent
 
+type Counts = { recordings: number; skipped: string[] }
+export type Picture = { id: string; stream: string; ts: number; offset: number; others: number }
+export type Page = Counts & {
+    hits: Picture[]
+    more?: boolean
+    text?: string
+    addition?: { ticket: string; pending: number }
+}
+export type Plan = Counts & { ticket: string; done: number; total: number; pending: number; download: boolean }
+export type Indexing = {
+    downloading: boolean
+    remaining: number | null
+    running: boolean
+    stopping: boolean
+    failed: string
+    done: number
+    total: number
+}
+
 export const api = {
+    pictures: (question: string, offset: number, ticket?: string) =>
+        call<Plan | Page | Indexing>("POST", "api/pictures", { question, offset, ticket }),
+    indexing: (action: "stop" | "status") => call<Indexing>("POST", "api/pictures", { action }),
     listUrl: (sort: SortKey, order: Order, extraDirs: string[]) =>
         `api/recordings?sort=${sort}&order=${order}&tz=${new Date().getTimezoneOffset()}&extraDirs=${
             enc(JSON.stringify(extraDirs))

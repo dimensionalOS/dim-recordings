@@ -136,8 +136,7 @@ export class Library {
     }
 
     /** The cached inspection, or null (and one is queued). */
-    async cached(file: FileEntry): Promise<Inspection | null> {
-        const key = Library.key(file)
+    async cached(file: FileEntry, key = Library.key(file)): Promise<Inspection | null> {
         const known = this.#inspections.get(key)
         if (known) {
             return known
@@ -147,14 +146,14 @@ export class Library {
             this.#inspections.set(key, saved)
             return saved
         } catch {
-            this.#enqueue(file)
+            this.#enqueue(file, key)
             return null
         }
     }
 
-    /** Waits for its inspection (queued if it wasn't). */
-    async inspection(file: FileEntry): Promise<Inspection> {
-        return await this.cached(file) ?? await this.#enqueue(file)
+    /** A caller with a stronger file identity can distinguish equal sizes and mtimes. */
+    async inspection(file: FileEntry, key = Library.key(file)): Promise<Inspection> {
+        return await this.cached(file, key) ?? await this.#enqueue(file, key)
     }
 
     /** Settles once no inspection is queued or running (tests; a shutdown). */
@@ -164,19 +163,17 @@ export class Library {
         }
     }
 
-    #enqueue(file: FileEntry): Promise<Inspection> {
-        const key = Library.key(file)
+    #enqueue(file: FileEntry, key: string): Promise<Inspection> {
         let pending = this.#pending.get(key)
         if (!pending) {
-            pending = this.#read(file).finally(() => this.#pending.delete(key))
+            pending = this.#read(file, key).finally(() => this.#pending.delete(key))
             this.#pending.set(key, pending)
             pending.then(() => this.emit({ type: "recordings", reason: "inspected", id: file.id }), () => {})
         }
         return pending
     }
 
-    async #read(file: FileEntry): Promise<Inspection> {
-        const key = Library.key(file)
+    async #read(file: FileEntry, key: string): Promise<Inspection> {
         let result: Inspection
         try {
             // in a child process: a big file's read never holds the server's thread, and its memory dies with it

@@ -17,5 +17,10 @@ export const INFO: Info = {
 }
 
 export function buildRoutes(services: Services): Route[] {
-    return [...recordingRoutes(services), ...driveRoutes(services), ...replayRoutes(services)]
+    return [
+        ...recordingRoutes(services),
+        ...driveRoutes(services),
+        ...replayRoutes(services),
+        services.pictures,
+    ]
 }

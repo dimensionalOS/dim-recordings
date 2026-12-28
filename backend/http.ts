@@ -16,7 +16,7 @@ export type Route = {
     params?: Params
     /** "view": what Desktop's screenshot() calls; "context": what desktop_context adds while the app is focused */
     role?: "view" | "context"
-    handler: (args: Record<string, unknown>, request: Request) => unknown | Promise<unknown>
+    handler: (args: Record<string, unknown>, request: Request, peer?: Deno.Addr) => unknown | Promise<unknown>
 }
 
 /** A readable error with an HTTP status: the UI and the agent both show `message`. */
@@ -102,7 +102,12 @@ export function openapi(info: Info, routes: Route[]) {
 }
 
 /** Handles `/api/...` + `/openapi.json`; null for anything else (the static frontend). */
-export async function handle(request: Request, routes: Route[], info: Info): Promise<Response | null> {
+export async function handle(
+    request: Request,
+    routes: Route[],
+    info: Info,
+    peer?: Deno.Addr,
+): Promise<Response | null> {
     const url = new URL(request.url)
     const path = url.pathname.replace(/^\/+/, "")
     if (path === "openapi.json") {
@@ -134,7 +139,7 @@ export async function handle(request: Request, routes: Route[], info: Info): Pro
             }
         }
         try {
-            const result = await route.handler(args, request)
+            const result = await route.handler(args, request, peer)
             return result instanceof Response ? result : Response.json(result ?? { ok: true })
         } catch (error) {
             const status = error instanceof HttpError ? error.status : 500

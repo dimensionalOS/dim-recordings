@@ -47,6 +47,7 @@ import { inDesktopShell, openApp } from "../dim-app/source/desktop.js"
 import { Inspector, type InspectorActions, type MenuItem } from "./Inspector.tsx"
 import { TransferDialog } from "./Transfer.tsx"
 import { openCloudLogin, UploadTray, useTray } from "./Uploads.tsx"
+import { PictureForm } from "./Pictures.tsx"
 import { Thumbnail } from "./Thumbnail.tsx"
 import { SettingsModal } from "./Settings.tsx"
 import { ScanBar, SkeletonRows } from "./Loading.tsx"
@@ -668,6 +669,7 @@ export function Library({ transfer = false }: { transfer?: boolean }) {
                             Uploads{active ? ` · ${active}` : ""}
                         </Button>
                     </div>
+                    <PictureForm />
                     <SearchInput
                         value={query}
                         onChange={setQuery}

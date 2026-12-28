@@ -19,7 +19,7 @@ export async function openDb(path: string): Promise<DatabaseSync> {
     if (walBytes > 0) {
         return new DatabaseSync(real, { readOnly: true })
     }
-    const uri = `file:${real.split("/").map(encodeURIComponent).join("/")}?immutable=1`
+    const uri = `file:${real.split("/").map(encodeURIComponent).join("/")}?mode=ro&immutable=1`
     return new DatabaseSync(uri, { readOnly: true })
 }
 

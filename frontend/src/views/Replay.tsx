@@ -2,13 +2,14 @@
 // their look, poses with their whole route, paths) and camera panels, playing a recording from the backend's playback
 // socket (replay/source.ts, the data source every layer reads through), with the playback bar docked at the bottom.
 // Nothing is loaded up front: the page asks for what the playhead needs.
-import { useEffect, useMemo, useState } from "react"
+import { type CSSProperties, type ReactNode, useEffect, useMemo, useState } from "react"
 import {
     Badge,
     Button,
     copyText,
     EmptyState,
     ErrorBoundary,
+    Icon,
     IconButton,
     PlaybackBar,
     Spinner,
@@ -16,6 +17,7 @@ import {
     toast,
     TopBar,
     useBackendEvents,
+    useBackendState,
     useMobile,
     usePrompt,
 } from "dimos-react"
@@ -37,7 +39,7 @@ import { useStore } from "../replay/store.ts"
 import { DataSourceProvider } from "dimos-react"
 import { go, replayHash } from "../App.tsx"
 import { usePersistentState } from "../typed.ts"
-import { bytes } from "../api.ts"
+import { bytes, type Inspection, type Recording } from "../api.ts"
 import { clock, type Overview, replayApi } from "../replay/api.ts"
 import { type Playhead, ReplaySource } from "../replay/source.ts"
 import { useStreamLanes } from "../replay/lanes.tsx"
@@ -49,6 +51,7 @@ import { useRecordingUrdf } from "../replay/use_urdf.ts"
 import { UrdfRobot } from "../replay/urdf_robot.tsx"
 import { descriptionStream } from "../replay/urdf_streams.ts"
 import { DEFAULT_SIM, defaultSim, type SimSettings, SimWorld, useRecordingScene } from "../replay/sim_world.tsx"
+import { issueDetail, issueSteps, issueText, type ReplayIssue, replayIssues } from "./warning_seek.ts"
 
 function inRecording({ start, end }: Overview, t: number) {
     return Number.isFinite(start) && Number.isFinite(end) && Number.isFinite(t) && start <= t && t <= end
@@ -196,9 +199,18 @@ function LiveReplay({ overview, initial, onReload }: {
         }
     })
 
+    // the recording as the Inspector has it, for the stops at its timed findings (ReplayView). It is asked for until
+    // its inspection is in (a big file's comes later, with the backend's `recordings` change), then left alone
+    const [inspected, setInspected] = useState(false)
+    const [recording] = useBackendState<Recording & { inspection: Inspection | null }>(
+        inspected ? null : "recordings",
+        inspected ? {} : { url: `api/recordings/${encodeURIComponent(overview.id)}` },
+    )
+    useEffect(() => setInspected(!!recording?.inspection), [recording])
+
     return (
         <DataSourceProvider source={source}>
-            <ReplayView overview={overview} source={source} onReload={onReload} />
+            <ReplayView overview={overview} recording={recording} source={source} onReload={onReload} />
         </DataSourceProvider>
     )
 }
@@ -206,8 +218,15 @@ function LiveReplay({ overview, initial, onReload }: {
 /** whether playback resumes when the scrub in progress ends */
 let resumeAfterScrub = false
 
-function ReplayView({ overview, source, onReload }: {
+/** An issue in a line: when on the recording's clock, then what it is (warning_seek.ts). */
+function issueLine(issue: ReplayIssue, start: number): string {
+    return `${clock(issue.t - start)} · ${issueText(issue)}`
+}
+
+function ReplayView({ overview, recording, source, onReload }: {
     overview: Overview
+    /** the recording as the Inspector has it (its inspection null until the file has been read), once it's in */
+    recording: (Recording & { inspection: Inspection | null }) | undefined
     source: ReplaySource
     onReload: (playhead: Partial<Playhead>) => void
 }) {
@@ -264,6 +283,56 @@ function ReplayView({ overview, source, onReload }: {
             onReload({ t, speed, loop })
         },
     })
+    // the Inspector's timed findings as stops on this timeline (warning_seek.ts)
+    const findings = useMemo(
+        () => (recording ? replayIssues(recording, recording.inspection, overview) : []),
+        [recording, overview],
+    )
+    // the Inspector's warnings with no stop here: no time of their own, or none on this recording's clock
+    const untimed = useMemo(
+        () => (recording?.inspection?.warnings ?? []).length - new Set(findings.map((issue) => issue.warning)).size,
+        [recording, findings],
+    )
+    // picked: the one previous / next landed on (of findings at one moment, the one shown)
+    const [picked, setPicked] = useState(-1)
+    const { current, previous, next } = issueSteps(findings, head.t, picked)
+    const finding: ReplayIssue | undefined = findings[current]
+    // its stream is a camera's: the issue's line says so (no panel moves to it)
+    const onCamera = overview.streams.some((stream) =>
+        stream.name === finding?.warning.stream && stream.kind === "image"
+    )
+    /** previous / next: paused on the issue */
+    const stopAt = (index: number) => {
+        setPicked(index)
+        source.pause()
+        source.seekTo(findings[index].t)
+    }
+    // a tick on the scrubber's track per issue in the window on show (app.css draws --rp-issue-marks: 2px bars in one
+    // gradient, issues within a quarter percent sharing a bar), under a full-height one for the current issue
+    const marks = useMemo(() => {
+        const { from, to } = lanes.view
+        const percent = (t: number) => ((t - from) / Math.max(1e-9, to - from)) * 100
+        const bars = (at: number[], height: string) =>
+            `linear-gradient(90deg, ${
+                at.map((p) => `transparent calc(${p}% - 1px), var(--rp-issue) 0 calc(${p}% + 1px), transparent 0`)
+                    .join(", ")
+            }) 0 0 / 100% ${height} no-repeat`
+        const shown = findings.filter((issue) => issue.t >= from && issue.t <= to)
+        const here = shown.includes(findings[current]) ? [bars([percent(findings[current].t)], "100%")] : []
+        const all = [...new Set(shown.map((issue) => Math.round(percent(issue.t) * 4) / 4))]
+        return [...here, ...(all.length ? [bars(all, "8px")] : [])].join(", ")
+    }, [findings, current, lanes.view.from, lanes.view.to])
+    /** the lane of the stream the current issue is in says so (no view moves to it) */
+    const affected = (label: ReactNode) => (
+        <Text tone="warn">
+            <Icon name="warn" size={12} title="The current issue is in this stream" /> {label}
+        </Text>
+    )
+    // the lanes as they are (no new list a frame), that one marked only while the playhead rests on an issue
+    const marked = finding?.warning.stream
+    const streamLanes = marked === undefined
+        ? lanes.lanes
+        : lanes.lanes.map((lane) => (lane.id === marked ? { ...lane, label: affected(lane.label) } : lane))
     const robotFrame = settings.followFrame || "base_link"
     // the robot model: the recording's URDF with its recorded meshes (the Controller's model), else a stand-in for what
     // the recording says it is (never a dog by default), unless picked in Settings for this recording
@@ -420,8 +489,67 @@ function ReplayView({ overview, source, onReload }: {
                         </Badge>
                     )}
             </div>
+            {findings.length > 0 && (
+                <div
+                    className="rp-issues"
+                    role="group"
+                    aria-label="Issues in this recording"
+                    data-testid="replay-issues"
+                >
+                    <IconButton
+                        icon="skip-back"
+                        size="sm"
+                        label={previous < 0
+                            ? "No earlier issue"
+                            : `Previous issue: ${issueLine(findings[previous], overview.start)}`}
+                        aria-disabled={previous < 0}
+                        onClick={() => previous >= 0 && stopAt(previous)}
+                    />
+                    <Text
+                        small
+                        mono
+                        className="rp-issues-count"
+                        title={untimed
+                            ? `${untimed} of the Inspector's warnings ${
+                                untimed === 1 ? "has" : "have"
+                            } no time on this recording's clock: no stop here`
+                            : undefined}
+                    >
+                        {finding
+                            ? `${current + 1} / ${findings.length}`
+                            : `${findings.length} ${findings.length === 1 ? "issue" : "issues"}`}
+                        {untimed > 0 && ` · ${untimed} untimed`}
+                    </Text>
+                    <IconButton
+                        icon="skip-forward"
+                        size="sm"
+                        label={next < 0 ? "No later issue" : `Next issue: ${issueLine(findings[next], overview.start)}`}
+                        aria-disabled={next < 0}
+                        onClick={() => next >= 0 && stopAt(next)}
+                    />
+                    <Text
+                        small
+                        tone="warn"
+                        className="rp-issues-what"
+                        title={finding && issueDetail(finding)}
+                        aria-live="polite"
+                    >
+                        {finding && (
+                            <>
+                                <Icon
+                                    name={onCamera ? "camera" : "warn"}
+                                    size={14}
+                                    title={onCamera ? "Camera" : undefined}
+                                />
+                                {issueLine(finding, overview.start)}
+                            </>
+                        )}
+                    </Text>
+                </div>
+            )}
             <PlaybackBar
                 className="rp-playback"
+                style={marks ? ({ "--rp-issue-marks": marks } as CSSProperties) : undefined}
                 data-testid="timeline"
                 start={overview.start}
                 end={overview.end}
@@ -441,7 +569,7 @@ function ReplayView({ overview, source, onReload }: {
                 onLoopChange={(loop: boolean) => source.playhead.update({ loop })}
                 expanded={expanded}
                 onExpandedChange={setExpanded}
-                lanes={lanes.lanes}
+                lanes={streamLanes}
                 view={lanes.view}
                 onViewChange={lanes.setView}
                 keyboard

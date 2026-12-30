@@ -13,6 +13,11 @@ export type Warning = {
     frame?: string
     /** seconds after the recording's start, where it happens */
     at?: number
+    /** recording timestamp (seconds, recorder clock) where it happens */
+    time?: number
+    /** a gap warning's gaps: how many were found, and where the longest GAPS_LISTED of them start (`at` and `time` as
+     * above, earliest first) and how long each lasts */
+    gaps?: { count: number; longest: { at: number; time: number; length: number }[] }
 }
 
 export type EdgeSpan = {
@@ -160,6 +165,7 @@ export function tfWarnings(
                 } — was it meant to be static?`,
                 frame: edge.child,
                 at: edge.first - (start ?? edge.first),
+                time: edge.first,
             })
             continue
         }
@@ -193,6 +199,7 @@ export function tfWarnings(
                 (group.length === 1 && group[0].hz > 0 ? ` · it ran at ${hz(group[0].hz)}` : ""),
             frame: group[0].child,
             at: last - start!,
+            time: last,
         })
     }
     for (const group of together(lates, (edge) => edge.first)) {
@@ -205,6 +212,7 @@ export function tfWarnings(
             detail: `${group.length === 1 ? "" : names(group) + " · "}first at ${offset(first - start!)}${sampled}`,
             frame: group[0].child,
             at: first - start!,
+            time: first,
         })
     }
     return out
@@ -246,6 +254,9 @@ function subtreeSize(root: string, edges: EdgeSpan[]): number {
 
 const median = (sorted: Float64Array | number[]) => sorted.length ? sorted[Math.floor((sorted.length - 1) / 2)] : 0
 
+/** a gap warning says where this many of its gaps are, however long the recording */
+const GAPS_LISTED = 16
+
 /**
  * One stream's timing against itself and the recording. A late start / early stop is judged against when most streams
  * start and stop (`usualStart`, `usualEnd`: their medians), so one stream that runs on past the rest doesn't make every
@@ -284,10 +295,10 @@ export function streamWarnings(
     const deviations = sorted.map((value) => Math.abs(value - typical)).sort()
     const mad = median(deviations) * 1.4826
     const threshold = Math.max(1, 10 * typical, typical + 6 * mad)
-    const gaps: { at: number; length: number }[] = []
+    const gaps: { at: number; time: number; length: number }[] = []
     for (let i = 0; i < intervals.length; i++) {
         if (intervals[i] > threshold) {
-            gaps.push({ at: times[i] - start, length: intervals[i] })
+            gaps.push({ at: times[i] - start, time: times[i], length: intervals[i] })
         }
     }
     const silent = gaps.reduce((sum, g) => sum + g.length, 0)
@@ -308,6 +319,8 @@ export function streamWarnings(
                 `${gaps.length > shown.length ? ", …" : ""} · ${usual}`,
             stream: name,
             at: worst[0].at,
+            time: worst[0].time,
+            gaps: { count: gaps.length, longest: worst.slice(0, GAPS_LISTED).sort((a, b) => a.at - b.at) },
         })
     }
     // a sag the gaps don't explain: windows whose own median interval is over twice the stream's (not tf's: it's many
@@ -355,6 +368,7 @@ export function streamWarnings(
                 detail: `from ${offset(from - start)} · usually ${hz(1 / typical)}`,
                 stream: name,
                 at: from - start,
+                time: from,
             })
         }
     }
@@ -369,6 +383,7 @@ export function streamWarnings(
             detail: `first message at ${offset(first - start)} of ${offset(span).slice(1)}`,
             stream: name,
             at: first - start,
+            time: first,
         })
     }
     if ((usualEnd ?? end) - last > tolerance) {
@@ -378,6 +393,7 @@ export function streamWarnings(
             detail: `last message at ${offset(last - start)} of ${offset(span).slice(1)}`,
             stream: name,
             at: last - start,
+            time: last,
         })
     }
     return out

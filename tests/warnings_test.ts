@@ -54,6 +54,22 @@ Deno.test("streamWarnings: an outlier gap, a rate drop, a late start; a steady o
     assertEquals(streamWarnings("goal", bursty, 0, 60).filter((w) => w.kind === "gap"), [])
 })
 
+Deno.test("streamWarnings: the one gap warning says where each gap is, the longest 16 of a long recording's", () => {
+    // 21 steady 10 s runs, the silence after each a little longer than the last: 1.50 s, 1.51 s, ... 1.69 s
+    const times: number[] = []
+    for (let run = 0, t = 0; run <= 20; run++) {
+        times.push(...range(t, 100, 0.1))
+        t = times[times.length - 1] + 1.5 + run * 0.01
+    }
+    const measured = range(0, 20, 1).map((run) => {
+        const i = 100 * (run + 1) - 1
+        return { at: times[i], time: times[i], length: times[i + 1] - times[i] }
+    })
+    const warnings = streamWarnings("odom", times, 0, times[times.length - 1])
+    assertEquals(warnings.map((w) => [w.kind, w.at, w.time]), [["gap", measured[19].at, measured[19].time]])
+    assertEquals(warnings[0].gaps, { count: 20, longest: measured.slice(4) })
+})
+
 Deno.test("inspect: a recording with a gap and a disconnected tf frame warns about both; a clean one doesn't", async () => {
     const dir = await tempDir()
     const tf = [...range(T0, 600, 0.1)]

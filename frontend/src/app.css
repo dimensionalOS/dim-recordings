@@ -561,6 +561,53 @@ body {
 .rp-mobile .dr-topbar-right .dr-tabs__item span {
     display: none;
 }
+/* the Inspector's timed findings: previous / next in a row over the playback bar, and a tick per issue on the scrubber's
+   track (Replay.tsx sets --rp-issue-marks on the bar) */
+.rp-issues {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    padding: 4px 12px;
+    background: var(--dimos-desktop--primary--bg--panel);
+    border-top: 1px solid var(--dimos-desktop--line--normal);
+}
+.rp-issues .dr-btn[aria-disabled="true"] {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+.rp-issues-count {
+    white-space: nowrap;
+}
+.rp-issues-what {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.rp-issues-what .dr-icon {
+    margin-right: 6px;
+    vertical-align: -2px;
+}
+.rp-playback {
+    --rp-issue: var(--dimos-desktop--primary--fg--warn);
+}
+.rp-playback .dr-playback__track {
+    background: var(--rp-issue-marks, none);
+}
+/* narrow: the issue's line goes under the buttons, whole; its first line (dimos-react's 1.55) is kept when there is
+   none, so the buttons stay where they are */
+.rp-mobile .rp-issues {
+    flex-wrap: wrap;
+    row-gap: 2px;
+}
+.rp-mobile .rp-issues-what {
+    order: 1;
+    flex-basis: 100%;
+    min-height: 1.55em;
+    white-space: normal;
+}
 .rec-scan {
     display: flex;
     flex-direction: column;
